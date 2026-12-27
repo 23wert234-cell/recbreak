@@ -10,7 +10,8 @@
 //!   skeleton of chapter 07.
 //! - Animation clip: two-pose clip with the exact duration and events of
 //!   chapter 07 (`data/anims.ron`).
-//! - Texture: 64×64 checker in the surface colour (`data/materials.ron` tint).
+//! - Texture: 64×64 checker of 8×8 fields per 2.2 — `bc` in #FFFFFF and
+//!   #A0A0A0, `n` in #8080FF, `orm` in #FFFF00, `e` in black.
 //! - Sound: synthesised noise burst with the loudness of chapter 08
 //!   (`data/sounds.ron` groups).
 //!
@@ -89,7 +90,6 @@ struct Sounds {
 #[derive(Deserialize)]
 struct Material {
     id: String,
-    tint: Vec<f32>,
 }
 
 // ---------------------------------------------------------------- generation
@@ -188,7 +188,9 @@ pub fn generate(data_dir: &Path, out: &Path) -> Result<usize, String> {
         count += 1;
     }
 
-    // Textures: 64×64 checker in the surface colour.
+    // Textures: 64×64 checker of 8×8 pixel fields, per the 2.2 texture row.
+    // bc alternates #FFFFFF and #A0A0A0, n is #8080FF, orm is #FFFF00,
+    // e is black.
     let materials: Vec<Material> = read_ron(data_dir.join("materials.ron"))?;
     let tex_dir = out.join("tex");
     std::fs::create_dir_all(&tex_dir).map_err(|e| e.to_string())?;
@@ -197,13 +199,19 @@ pub fn generate(data_dir: &Path, out: &Path) -> Result<usize, String> {
             let path = tex_dir.join(format!("{}_{}.png", material.id, suffix));
             let img = image::RgbaImage::from_fn(64, 64, |x, y| {
                 let checker = (x / 8 + y / 8) % 2 == 0;
-                let factor = if checker { 1.0 } else { 0.5 };
-                image::Rgba([
-                    ((material.tint[0] * factor).clamp(0.0, 1.0) * 255.0) as u8,
-                    ((material.tint[1] * factor).clamp(0.0, 1.0) * 255.0) as u8,
-                    ((material.tint[2] * factor).clamp(0.0, 1.0) * 255.0) as u8,
-                    255,
-                ])
+                let rgb: [u8; 3] = match suffix {
+                    "bc" => {
+                        if checker {
+                            [255, 255, 255]
+                        } else {
+                            [160, 160, 160]
+                        }
+                    }
+                    "n" => [128, 128, 255],
+                    "orm" => [255, 255, 0],
+                    _ => [0, 0, 0],
+                };
+                image::Rgba([rgb[0], rgb[1], rgb[2], 255])
             });
             img.save_with_format(&path, image::ImageFormat::Png)
                 .map_err(|e| format!("save {}: {e}", path.display()))?;

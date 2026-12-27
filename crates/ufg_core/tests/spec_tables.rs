@@ -7,6 +7,7 @@
 use ufg_core::data;
 
 const SPEC: &str = include_str!("../../../docs/spec/12-maps.md");
+const SPEC_RENDER: &str = include_str!("../../../docs/spec/06-rendering.md");
 
 /// The twelve layout lists of SPEC.md 12.8.
 const LISTS: [&str; 12] = [
@@ -27,10 +28,14 @@ const LISTS: [&str; 12] = [
 /// Rows of one `<!-- table:name -->` markdown table, header and separator
 /// removed, cells trimmed.
 fn table(name: &str) -> Vec<Vec<String>> {
+    table_in(SPEC, name)
+}
+
+fn table_in(spec: &str, name: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let mut collecting = false;
     let mut header = true;
-    for line in SPEC.lines() {
+    for line in spec.lines() {
         if line.starts_with("<!-- table:") {
             collecting = line == format!("<!-- table:{name} -->");
             header = true;
@@ -542,4 +547,48 @@ fn unknown_fields_are_errors() {
     .err()
     .expect("unknown room field fails");
     assert!(err.to_string().contains("Unexpected field"), "{err}");
+}
+
+/// materials.ron matches the 6.6 `materials` table cell by cell, and
+/// every surface of surfaces.ron has a `<surface>_plain` material (6.6).
+#[test]
+fn materials_match_the_spec_table() {
+    let materials = match data::parse_file("materials.ron", data::MATERIALS_RON) {
+        Ok(data::Section::Materials(m)) => m,
+        other => panic!(
+            "expected Materials, got {:?}",
+            core::mem::discriminant(&other)
+        ),
+        Err(e) => panic!("materials.ron: {e}"),
+    };
+    let rows = table_in(SPEC_RENDER, "materials");
+    assert!(!rows.is_empty(), "the 6.6 materials table is empty");
+    assert_eq!(materials.len(), rows.len(), "materials.ron row count");
+    for row in rows {
+        let m = materials
+            .iter()
+            .find(|m| m.id == row[0])
+            .unwrap_or_else(|| panic!("no material {:?}", row[0]));
+        assert_eq!(m.surface, row[1], "{} surface", row[0]);
+        let hex = row[2].trim().trim_start_matches('#');
+        let v = u32::from_str_radix(hex, 16).expect("hex tint");
+        assert_eq!(
+            m.tint,
+            [(v >> 16) as u8, (v >> 8) as u8, v as u8],
+            "{} tint",
+            row[0]
+        );
+        assert_eq!(m.roughness, num(&row[3]) as f32, "{} roughness", row[0]);
+        assert_eq!(m.metallic, num(&row[4]) as f32, "{} metallic", row[0]);
+    }
+    // One material per surface: every surface has `<surface>_plain`.
+    let surfaces: Vec<data::Surface> = ron::from_str(data::SURFACES_RON).expect("surfaces.ron");
+    for s in &surfaces {
+        let id = format!("{}_plain", s.id);
+        assert!(
+            materials.iter().any(|m| m.id == id),
+            "no material {id} for surface {}",
+            s.id
+        );
+    }
 }
