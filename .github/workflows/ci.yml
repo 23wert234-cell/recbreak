@@ -42,6 +42,8 @@ jobs:
           curl -fsSL -o nextest.tar.gz https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-unknown-linux-gnu.tar.gz
           tar xzf nextest.tar.gz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: xtask placeholders
+        run: cargo run -p xtask -- placeholders
       - name: cargo nextest run
         run: cargo nextest run --workspace
 
@@ -56,6 +58,8 @@ jobs:
           Expand-Archive nextest.zip -DestinationPath nextest
           Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\nextest"
       # Image tests are skipped on Windows (15.4); none exist yet.
+      - name: xtask placeholders
+        run: cargo run -p xtask -- placeholders
       - name: cargo nextest run
         run: cargo nextest run --workspace
 
