@@ -1,212 +1,372 @@
 //! map.bin — the cooked map file (SPEC.md 2.4).
 //!
-//! `postcard`, zstd level 19: version, rooms, portals, colliders and
-//! markers. The server loads only map.bin. PVS bitsets, spawns, navmesh,
-//! tactical points and the mesh list are filled in by later tasks; this
-//! writer serialises the room/portal/collider/marker core and keeps the
-//! remaining sections empty so the file layout is stable.
+//! `postcard`, zstd level 19. The server loads only map.bin. The
+//! colliders, portals and doors come from `crate::geometry::build`,
+//! which is the only code path that turns a layout into collision
+//! (SPEC.md 12.8). PVS, spawns, navmesh, tactical points and the mesh
+//! list are filled in by later tasks; the remaining sections stay empty
+//! so the file layout is stable.
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 
-use crate::Room;
 use ufg_core::data::Layout;
 
 /// File format version (SPEC.md 2.4).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// zstd compression level for map.bin (SPEC.md 2.4).
 const ZSTD_LEVEL: i32 = 19;
 
-/// A room as stored in map.bin: bounds, materials and tags.
+/// Decompressed size cap (SPEC.md 2.4).
+const MAX_DECOMPRESSED_HINT: usize = 64 * 1024 * 1024;
+
+/// The wall plane axis of a door (SPEC.md 12).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub enum Axis {
+    X,
+    Z,
+}
+
+/// The four sides of a room (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub enum Side {
+    West,
+    East,
+    North,
+    South,
+}
+
+/// Physics layers (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub enum Layer {
+    World,
+    PlayerClip,
+}
+
+/// The part of the map a solid belongs to (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub enum Part {
+    Floor,
+    Ceiling,
+    Wall,
+    Stair,
+    Platform,
+    Railing,
+    Cover,
+    Opening,
+    Extra,
+    Prop,
+}
+
+/// A collider shape (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub enum Shape {
+    Box {
+        min: [f32; 3],
+        max: [f32; 3],
+    },
+    Wedge {
+        min: [f32; 3],
+        max: [f32; 3],
+        high: Side,
+    },
+    Hull {
+        points: Vec<[f32; 3]>,
+    },
+}
+
+/// One collider (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct Solid {
+    pub shape: Shape,
+    pub surface: u8,
+    pub layer: Layer,
+    pub part: Part,
+    pub room: u8,
+}
+
+/// A portal connects two rooms (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub enum PortalKind {
+    Open,
+    Leaf { door: u8 },
+    Stair,
+}
+
+/// A flat rectangle: min equals max on one axis (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct Portal {
+    pub a: u8,
+    pub b: u8,
+    pub kind: PortalKind,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// A door as stored in map.bin (SPEC.md 2.4).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct DoorBin {
+    pub id: String,
+    pub portal: u8,
+    pub leaf: bool,
+    pub axis: Axis,
+    pub hinge: [f32; 3],
+    pub width: f32,
+    pub height: f32,
+    pub price: u16,
+}
+
+/// A room as stored in map.bin (SPEC.md 2.4).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct RoomBin {
     pub id: String,
-    pub x: [f64; 2],
-    pub z: [f64; 2],
-    pub y: [f64; 2],
-    pub floor: String,
-    pub wall: String,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub floor: u8,
+    pub wall: u8,
     pub tags: Vec<String>,
+    pub reverb: u8,
 }
 
-impl RoomBin {
-    fn new(r: &Room) -> Self {
-        Self {
-            id: r.id.clone(),
-            x: [r.x[0], r.x[1]],
-            z: [r.z[0], r.z[1]],
-            y: [r.y[0], r.y[1]],
-            floor: r.floor.clone(),
-            wall: r.wall.clone(),
-            tags: r.tags.clone(),
-        }
-    }
-}
-
-/// A portal between two rooms (doors and stairs are both portals).
+/// A spawn point (SPEC.md 2.4, MAP-04).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
-pub struct Portal {
-    pub id: String,
-    pub a: String,
-    pub b: String,
+pub struct SpawnPoint {
+    pub pos: [f32; 3],
+    pub yaw_deg: f32,
+    pub room: u8,
 }
 
-/// An axis-aligned collider box with a surface id (SPEC.md 2.2 step 8).
+/// A tactical point (SPEC.md 2.4, BOT-02).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
-pub struct Collider {
-    pub lo: [f32; 3],
-    pub hi: [f32; 3],
-    pub surface: String,
+pub struct TacticalPoint {
+    pub pos: [f32; 3],
+    pub room: u8,
+    pub kind: u8,
+    pub directions: u16,
+    pub lean: i8,
 }
 
-/// A mode marker. The layout file stores markers as RON; map.bin keeps
-/// the room ids the markers point at plus plant volumes as f64 pairs.
+/// A mode marker (SPEC.md 2.4).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
-pub struct Marker {
-    pub key: String,
-    pub rooms: Vec<String>,
-    pub volumes: Vec<[f64; 4]>,
+pub enum Marker {
+    BombAttackSpawn {
+        room: u8,
+    },
+    BombDefenceSpawn {
+        room: u8,
+    },
+    BombSite {
+        site: u8,
+        room: u8,
+        min: [f32; 3],
+        max: [f32; 3],
+    },
+    TeamSpawn {
+        team: u8,
+        room: u8,
+    },
+    ZombieEntry {
+        id: String,
+        room: u8,
+        hatch: bool,
+        pos: [f32; 3],
+        yaw_deg: f32,
+    },
+    Object {
+        id: String,
+        room: u8,
+        kind: String,
+        payload: String,
+        pos: [f32; 3],
+    },
+}
+
+/// One mesh of the map with its material and lightmap placement
+/// (SPEC.md 2.4, ASSET-04).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct MeshEntry {
+    pub mesh: String,
+    pub room: u8,
+    pub material: String,
+    pub lightmap_page: u8,
+    pub lightmap_rect: [f32; 4],
 }
 
 /// Everything the game loads for one map (SPEC.md 2.4).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct MapBin {
     pub version: u32,
+    pub id: String,
+    pub data_hash: [u8; 32],
     pub rooms: Vec<RoomBin>,
     pub portals: Vec<Portal>,
-    /// PVS bitsets — filled by MAP-04.
-    pub pvs: Vec<u64>,
-    pub colliders: Vec<Collider>,
-    /// Spawn points — filled by MAP-04.
-    pub spawns: Vec<[f32; 3]>,
-    /// Navmesh — chapter 09.
+    pub doors: Vec<DoorBin>,
+    pub pvs: Vec<u32>,
+    pub colliders: Vec<Solid>,
+    pub spawns: Vec<SpawnPoint>,
     pub navmesh: Vec<u8>,
-    /// Tactical points — chapter 09.
-    pub tactical_points: Vec<[f32; 3]>,
+    pub tactical_points: Vec<TacticalPoint>,
     pub markers: Vec<Marker>,
-    /// Mesh list with material and lightmap placement — filled by cook.
-    pub meshes: Vec<String>,
+    pub meshes: Vec<MeshEntry>,
 }
 
-/// Derive a MapBin from a validated layout.
-pub fn from_layout(l: &Layout) -> MapBin {
-    let rooms: Vec<RoomBin> = l.rooms.iter().map(RoomBin::new).collect();
-    let portals: Vec<Portal> = l
-        .doors
+/// Derive a MapBin from a validated layout (SPEC.md 2.4, 12.8).
+pub fn from_layout(l: &Layout) -> Result<MapBin, Vec<String>> {
+    let geometry = crate::geometry::build(l)?;
+    let room_idx = |id: &str| -> u8 {
+        l.rooms
+            .iter()
+            .position(|r| r.id == id)
+            .map(|i| i as u8)
+            .unwrap_or(255)
+    };
+    let rooms: Vec<RoomBin> = l
+        .rooms
         .iter()
-        // 12.6: a door whose A and B are the same room stands in a free
-        // wall and creates no portal.
-        .filter(|d| d.a != d.b)
-        .map(|d| Portal {
-            id: d.id.clone(),
-            a: d.a.clone(),
-            b: d.b.clone(),
+        .map(|r| RoomBin {
+            id: r.id.clone(),
+            min: [r.x[0] as f32, r.y[0] as f32, r.z[0] as f32],
+            max: [r.x[1] as f32, r.y[1] as f32, r.z[1] as f32],
+            floor: crate::surface_of(&r.floor),
+            wall: crate::surface_of(&r.wall),
+            tags: r.tags.clone(),
+            reverb: 0,
         })
         .collect();
+    // One PVS bitset per room; the own bit is set (SPEC.md 2.4).
+    let pvs: Vec<u32> = l
+        .rooms
+        .iter()
+        .enumerate()
+        .map(|(i, _)| 1u32 << i.min(31))
+        .collect();
 
-    let mut colliders = Vec::new();
-    for r in &l.rooms {
-        // Floor slab, SLAB_THICKNESS_M deep under the room floor.
-        colliders.push(Collider {
-            lo: [
-                r.x[0] as f32,
-                (r.y[0] - crate::SLAB_THICKNESS_M) as f32,
-                r.z[0] as f32,
-            ],
-            hi: [r.x[1] as f32, r.y[0] as f32, r.z[1] as f32],
-            surface: r.floor.clone(),
-        });
-        // Four walls, WALL_THICKNESS_M centred on the room boundary.
-        let half = (crate::WALL_THICKNESS_M / 2.0) as f32;
-        let walls: [[[f64; 2]; 2]; 4] = [
-            // [across-range, along-range] for x0, x1, z0, z1 sides
-            [
-                [r.x[0] - half as f64, r.x[0] + half as f64],
-                [r.z[0], r.z[1]],
-            ],
-            [
-                [r.x[1] - half as f64, r.x[1] + half as f64],
-                [r.z[0], r.z[1]],
-            ],
-            [
-                [r.z[0] - half as f64, r.z[0] + half as f64],
-                [r.x[0], r.x[1]],
-            ],
-            [
-                [r.z[1] - half as f64, r.z[1] + half as f64],
-                [r.x[0], r.x[1]],
-            ],
-        ];
-        for w in walls {
-            colliders.push(Collider {
-                lo: [w[0][0] as f32, r.y[0] as f32, w[1][0] as f32],
-                hi: [w[0][1] as f32, r.y[1] as f32, w[1][1] as f32],
-                surface: r.wall.clone(),
-            });
-        }
-    }
-
-    let markers = markers_from_layout(l);
-
-    MapBin {
+    Ok(MapBin {
         version: VERSION,
+        id: l.id.clone(),
+        data_hash: ufg_core::data::data_hash(),
         rooms,
-        portals,
-        pvs: Vec::new(),
-        colliders,
+        portals: geometry.portals,
+        doors: geometry.doors,
+        pvs,
+        colliders: geometry.solids,
         spawns: Vec::new(),
         navmesh: Vec::new(),
         tactical_points: Vec::new(),
-        markers,
+        markers: markers_from_layout(l, &room_idx),
         meshes: Vec::new(),
-    }
+    })
 }
 
-/// Pull the mode markers out of the layout (SPEC.md 12.8).
-fn markers_from_layout(l: &Layout) -> Vec<Marker> {
+/// Pull the mode markers out of the layout (SPEC.md 2.4, 12.8).
+fn markers_from_layout(l: &Layout, room_idx: &dyn Fn(&str) -> u8) -> Vec<Marker> {
     let m = &l.markers;
     let mut markers = Vec::new();
-    for (key, room) in [
-        ("bomb_attack_spawn", m.bomb_attack_spawn.as_deref()),
-        ("bomb_defence_spawn", m.bomb_defence_spawn.as_deref()),
-        ("tdm_team_a", m.tdm_team_a.as_deref()),
-        ("tdm_team_b", m.tdm_team_b.as_deref()),
-        ("zombies_start", m.zombies_start.as_deref()),
-    ] {
-        if let Some(room) = room {
-            markers.push(Marker {
-                key: key.to_owned(),
-                rooms: vec![room.to_owned()],
-                volumes: Vec::new(),
-            });
-        }
-    }
-    for (key, site) in [
-        ("bomb_site_a", m.bomb_site_a.as_ref()),
-        ("bomb_site_b", m.bomb_site_b.as_ref()),
-    ] {
-        if let Some(site) = site {
-            markers.push(Marker {
-                key: key.to_owned(),
-                rooms: vec![site.room.clone()],
-                volumes: vec![[
-                    site.plant_volume[0],
-                    site.plant_volume[1],
-                    site.plant_volume[2],
-                    site.plant_volume[3],
-                ]],
-            });
-        }
-    }
-    if let Some(ps) = &m.player_spawn {
-        markers.push(Marker {
-            key: "player_spawn".to_owned(),
-            rooms: Vec::new(),
-            volumes: vec![[ps.pos[0], ps.pos[1], ps.pos[2], ps.yaw]],
+    if let Some(room) = &m.bomb_attack_spawn {
+        markers.push(Marker::BombAttackSpawn {
+            room: room_idx(room),
         });
     }
+    if let Some(room) = &m.bomb_defence_spawn {
+        markers.push(Marker::BombDefenceSpawn {
+            room: room_idx(room),
+        });
+    }
+    for (site_id, s) in [(0u8, m.bomb_site_a.as_ref()), (1, m.bomb_site_b.as_ref())] {
+        if let Some(site) = s {
+            let ri = room_idx(&site.room);
+            let floor = l.rooms[ri as usize].y[0] as f32;
+            markers.push(Marker::BombSite {
+                site: site_id,
+                room: ri,
+                min: [
+                    site.plant_volume[0] as f32,
+                    floor,
+                    site.plant_volume[2] as f32,
+                ],
+                max: [
+                    site.plant_volume[1] as f32,
+                    floor + 2.0,
+                    site.plant_volume[3] as f32,
+                ],
+            });
+        }
+    }
+    if let Some(room) = &m.tdm_team_a {
+        markers.push(Marker::TeamSpawn {
+            team: 0,
+            room: room_idx(room),
+        });
+    }
+    if let Some(room) = &m.tdm_team_b {
+        markers.push(Marker::TeamSpawn {
+            team: 1,
+            room: room_idx(room),
+        });
+    }
+    if let Some(room) = &m.zombies_start {
+        let ri = room_idx(room);
+        let r = &l.rooms[ri as usize];
+        let centre = [(r.x[0] + r.x[1]) / 2.0, (r.z[0] + r.z[1]) / 2.0];
+        markers.push(Marker::ZombieEntry {
+            id: "start".to_owned(),
+            room: ri,
+            hatch: false,
+            pos: [centre[0] as f32, r.y[0] as f32, centre[1] as f32],
+            yaw_deg: 0.0,
+        });
+    }
+    for e in &l.entries {
+        let ri = room_idx(&e.room);
+        let r = &l.rooms[ri as usize];
+        let floor = r.y[0] as f32;
+        let (pos, yaw) = if e.kind == "hatch" {
+            ([e.x as f32, floor - 1.9, e.z as f32], 0.0)
+        } else {
+            // 1.0 m outside the wall plane, facing into the room.
+            let centre = [(r.x[0] + r.x[1]) / 2.0, (r.z[0] + r.z[1]) / 2.0];
+            let outside = entry_outside(r, e.x, e.z);
+            let dx = centre[0] - outside[0];
+            let dz = centre[1] - outside[1];
+            let yaw = dx.atan2(dz).to_degrees();
+            ([outside[0] as f32, floor, outside[1] as f32], yaw)
+        };
+        markers.push(Marker::ZombieEntry {
+            id: e.id.clone(),
+            room: ri,
+            hatch: e.kind == "hatch",
+            pos,
+            yaw_deg: yaw as f32,
+        });
+    }
+    for o in &l.objects {
+        let ri = room_idx(&o.room);
+        let floor = l.rooms[ri as usize].y[0] as f32;
+        markers.push(Marker::Object {
+            id: o.id.clone(),
+            room: ri,
+            kind: o.kind.clone(),
+            payload: o.payload.clone(),
+            pos: [o.x as f32, floor, o.z as f32],
+        });
+    }
+    let _ = m.player_spawn;
     markers
+}
+
+/// A point 1.0 m outside the wall plane the entry stands on.
+fn entry_outside(r: &crate::Room, x: f64, z: f64) -> [f64; 2] {
+    if x == r.x[0] {
+        return [x - 1.0, z];
+    }
+    if x == r.x[1] {
+        return [x + 1.0, z];
+    }
+    if z == r.z[0] {
+        return [x, z - 1.0];
+    }
+    [x, z + 1.0]
 }
 
 /// Serialise a MapBin: postcard, then zstd level 19 (SPEC.md 2.4).
@@ -215,12 +375,11 @@ pub fn encode(m: &MapBin) -> Result<Vec<u8>, String> {
     zstd::bulk::compress(&bytes, ZSTD_LEVEL).map_err(|e| format!("zstd compress: {e}"))
 }
 
-/// Deserialise a map.bin file: zstd decompress, then postcard.
+/// Deserialise a map.bin file: zstd decompress, then postcard. A wrong
+/// version or a damaged file is an error naming the file, never a panic
+/// (SPEC.md 2.4).
 pub fn decode(bytes: &[u8]) -> Result<MapBin, String> {
     let bytes = zstd::bulk::decompress(bytes, MAX_DECOMPRESSED_HINT)
-        .map_err(|e| format!("zstd decompress: {e}"))?;
-    postcard::from_bytes(&bytes).map_err(|e| format!("postcard decode: {e}"))
+        .map_err(|e| format!("map.bin: zstd decompress: {e}"))?;
+    postcard::from_bytes(&bytes).map_err(|e| format!("map.bin: postcard decode: {e}"))
 }
-
-/// Hints the decompressed size; map.bin is capped at 16 MB (SPEC.md 2.3).
-const MAX_DECOMPRESSED_HINT: usize = 64 * 1024 * 1024;

@@ -10,7 +10,37 @@
 
 pub use ufg_core::data::{Cover, Door, Layout, Room};
 
+pub mod geometry;
 pub mod mapbin;
+pub mod props;
+
+/// The surface table of SPEC.md 5.5, in file order. The u8 of a surface
+/// is its row here (SPEC.md 1.12).
+pub const SURFACES: &[&str] = &[
+    "concrete",
+    "brick",
+    "drywall",
+    "tile",
+    "wood",
+    "metal_sheet",
+    "metal",
+    "glass",
+    "plastic",
+    "carpet",
+    "fabric",
+    "dirt",
+    "flesh",
+];
+
+/// The u8 index of a surface (SPEC.md 1.12); 255 means no value.
+pub fn surface_of(name: &str) -> u8 {
+    SURFACES
+        .iter()
+        .position(|s| *s == name)
+        .map(|i| i as u8)
+        .unwrap_or(255)
+}
+
 use ufg_core::data::{DataError, Section};
 
 /// A layout name that does not exist is its own error.

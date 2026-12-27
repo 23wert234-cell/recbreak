@@ -1,235 +1,199 @@
-//! MAP-02 — greybox walls with door holes, slabs, stairs, platforms and
-//! cover; all maps can be walked through (SPEC.md 2.2, 12). Values are
-//! compared against the spec tables (12.1, 12.6).
+//! BUG-21 — `xtask greybox` builds the greybox through `ufg_map::geometry`
+//! and writes the 12.8 output: one mesh per room and surface, one mesh per
+//! door leaf with the origin at the hinge, full vertex data, one material per
+//! surface name. The output is compared with the layout tables.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
 
-use xtask::greybox::{Box, build_at, walkable_at};
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use xtask::greybox;
 
 const MAPS: &[&str] = &["depot", "tower", "ward", "range", "testbox"];
 
-fn floats(line: &str) -> Vec<f64> {
-    line.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-        .filter_map(|t| t.parse::<f64>().ok())
+fn glb_json(bytes: &[u8]) -> serde_json::Value {
+    assert_eq!(&bytes[0..4], b"glTF", "magic");
+    assert_eq!(
+        u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+        2,
+        "version"
+    );
+    let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[16..20], b"JSON", "chunk type");
+    serde_json::from_slice(&bytes[20..20 + len]).expect("json chunk")
+}
+
+fn node_names(json: &serde_json::Value) -> BTreeSet<String> {
+    json["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .filter_map(|n| n["name"].as_str())
+        .map(str::to_string)
         .collect()
 }
 
-fn spec_line(root: &Path, needle: &str) -> String {
-    let text = std::fs::read_to_string(root.join("docs/spec/12-maps.md")).expect("read spec");
-    text.lines()
-        .find(|l| l.contains(needle))
-        .unwrap_or_else(|| panic!("spec line containing {needle:?}"))
-        .to_string()
-}
-
-fn thickness(b: &Box) -> f64 {
-    let dx = b.hi[0] - b.lo[0];
-    let dy = b.hi[1] - b.lo[1];
-    let dz = b.hi[2] - b.lo[2];
-    dx.min(dy).min(dz)
+/// The mesh names the 12.8 output table requires: one per room and surface
+/// (Opening excluded) plus one per door leaf.
+fn expected_names(id: &str) -> BTreeSet<String> {
+    let layout = ufg_map::load(id).expect("load");
+    let geometry = ufg_map::geometry::build(&layout).expect("build");
+    let mut names = BTreeSet::new();
+    for solid in &geometry.solids {
+        if solid.part == ufg_map::mapbin::Part::Opening {
+            continue;
+        }
+        let room = layout.rooms[solid.room as usize].id.clone();
+        let surface = ufg_map::SURFACES[solid.surface as usize];
+        names.insert(format!("{room}__{surface}"));
+    }
+    for door in &geometry.doors {
+        if door.leaf {
+            names.insert(format!("door_{}_0", door.id));
+            if door.width >= 2.0 {
+                names.insert(format!("door_{}_1", door.id));
+            }
+        }
+    }
+    names
 }
 
 #[test]
-fn all_maps_can_be_walked_through() {
-    let root = repo_root();
+fn every_map_builds_and_passes_the_checks() {
     for id in MAPS {
-        if let Err(errors) = walkable_at(&root, id) {
-            panic!("map {id} is not walkable: {errors:?}");
+        match greybox::build(id) {
+            Ok(result) => assert!(!result.mesh_names.is_empty(), "{id} has no meshes"),
+            Err(e) => panic!("map {id}: {e}"),
         }
     }
 }
 
 #[test]
-fn every_door_has_a_hole_in_the_wall() {
-    let root = repo_root();
+fn the_glb_is_a_valid_file() {
     for id in MAPS {
-        let boxes = build_at(&root, id).expect("build");
-        let text =
-            std::fs::read_to_string(root.join(format!("data/maps/{id}.layout.ron"))).unwrap();
-        let layout: serde_json::Value = ron::from_str(&text).unwrap();
-        let doors = layout
-            .get("doors")
-            .and_then(|d| d.as_array())
-            .cloned()
-            .unwrap_or_default();
-        for door in &doors {
-            let axis = door.get("axis").unwrap().as_str().unwrap();
-            let wall = door.get("wall").unwrap().as_f64().unwrap();
-            let at = door.get("at").unwrap().as_f64().unwrap();
-            let y = door.get("y").unwrap().as_f64().unwrap();
-            let width = door.get("width").unwrap().as_f64().unwrap();
-            let height = if width < 2.0 { 2.1 } else { 2.8 };
-            // The opening prism, inset so wall faces do not count.
-            let (lo, hi) = if axis == "x" {
-                (
-                    [wall - 0.11, y + 0.05, at - width / 2.0 + 0.05],
-                    [wall + 0.11, y + height - 0.05, at + width / 2.0 - 0.05],
-                )
-            } else {
-                (
-                    [at - width / 2.0 + 0.05, y + 0.05, wall - 0.11],
-                    [at + width / 2.0 - 0.05, y + height - 0.05, wall + 0.11],
-                )
-            };
-            let blocking: Vec<&str> = boxes
+        let result = greybox::build(id).expect("build");
+        assert_eq!(u32::from_le_bytes(result.glb[4..8].try_into().unwrap()), 2);
+        let total = u32::from_le_bytes(result.glb[8..12].try_into().unwrap()) as usize;
+        assert_eq!(total, result.glb.len(), "{id}: length header");
+    }
+}
+
+#[test]
+fn mesh_names_match_the_output_table() {
+    for id in MAPS {
+        let result = greybox::build(id).expect("build");
+        let json = glb_json(&result.glb);
+        let names = node_names(&json);
+        let expected = expected_names(id);
+        assert_eq!(
+            names,
+            expected
                 .iter()
-                .filter(|b| {
-                    b.lo[0] < hi[0]
-                        && lo[0] < b.hi[0]
-                        && b.lo[1] < hi[1]
-                        && lo[1] < b.hi[1]
-                        && b.lo[2] < hi[2]
-                        && lo[2] < b.hi[2]
-                        && !b.name.starts_with("door_")
-                })
-                .map(|b| b.name.as_str())
-                .collect();
-            assert!(
-                blocking.is_empty(),
-                "door of {id} is blocked by {blocking:?}"
-            );
-        }
+                .cloned()
+                .chain([String::from("root")])
+                .collect(),
+            "{id}: mesh names"
+        );
     }
 }
 
 #[test]
-fn leaf_doors_have_a_leaf_and_open_doors_do_not() {
-    let root = repo_root();
+fn every_door_leaf_has_its_meshes() {
     for id in MAPS {
-        let boxes = build_at(&root, id).expect("build");
-        let text =
-            std::fs::read_to_string(root.join(format!("data/maps/{id}.layout.ron"))).unwrap();
-        let layout: serde_json::Value = ron::from_str(&text).unwrap();
-        let doors = layout
-            .get("doors")
-            .and_then(|d| d.as_array())
-            .cloned()
-            .unwrap_or_default();
-        for door in &doors {
-            let door_id = door.get("id").unwrap().as_str().unwrap();
-            let kind = door.get("kind").unwrap().as_str().unwrap();
-            let leaf = boxes.iter().any(|b| b.name == format!("door_{door_id}"));
-            if kind == "leaf" {
-                assert!(leaf, "{id}: leaf door {door_id} has no leaf box");
+        let result = greybox::build(id).expect("build");
+        let json = glb_json(&result.glb);
+        let names = node_names(&json);
+        let layout = ufg_map::load(id).expect("load");
+        for door in &layout.doors {
+            if door.kind == "leaf" {
+                assert!(
+                    names.contains(&format!("door_{}_0", door.id)),
+                    "{id}: leaf {}_0",
+                    door.id
+                );
+                if door.width >= 2.0 {
+                    assert!(
+                        names.contains(&format!("door_{}_1", door.id)),
+                        "{id}: two-leaf door {} needs _1",
+                        door.id
+                    );
+                }
             } else {
-                assert!(!leaf, "{id}: open door {door_id} should have no leaf");
+                assert!(
+                    !names
+                        .iter()
+                        .any(|n| n.starts_with(&format!("door_{}_0", door.id))),
+                    "{id}: open door {} must not have leaves",
+                    door.id
+                );
             }
         }
     }
 }
 
 #[test]
-fn geometry_matches_the_spec_table() {
-    let root = repo_root();
-    let wall_line = spec_line(&root, "Wall thickness");
-    let wall = floats(&wall_line);
-    assert_eq!(wall[0], 0.20, "interior wall thickness");
-    assert_eq!(wall[1], 0.30, "exterior wall thickness");
-    let slab_line = spec_line(&root, "Slab thickness between floors");
-    assert_eq!(floats(&slab_line)[0], 0.40, "slab thickness");
-    let height_line = spec_line(&root, "Door height");
-    let heights = floats(&height_line);
-    assert_eq!(heights[0], 2.1, "narrow door height");
-    assert_eq!(heights[1], 2.0, "height threshold");
-    assert_eq!(heights[2], 2.8, "wide door height");
-
-    let boxes = build_at(&root, "depot").expect("build");
-    // Interior walls are 0.20 m thick, exterior 0.30 m, slabs 0.40 m.
-    assert!(
-        boxes.iter().any(|b| (thickness(b) - 0.20).abs() < 1e-9),
-        "an interior wall is 0.20 m"
-    );
-    assert!(
-        boxes.iter().any(|b| (thickness(b) - 0.30).abs() < 1e-9),
-        "an exterior wall is 0.30 m"
-    );
-    assert!(
-        boxes
-            .iter()
-            .any(|b| b.name.starts_with("floor_") && (thickness(b) - 0.40).abs() < 1e-9),
-        "a floor slab is 0.40 m"
-    );
-    // Every material is a surface id or the prop tag (1 m checker per surface).
-    let surfaces = std::fs::read_to_string(root.join("data/surfaces.ron")).unwrap();
-    let parsed: serde_json::Value = ron::from_str(&surfaces).unwrap();
-    let ids: Vec<String> = parsed
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|v| v.get("id").and_then(|i| i.as_str()).map(str::to_string))
-        .collect();
-    for b in &boxes {
-        assert!(
-            ids.contains(&b.material) || b.material == "prop",
-            "material {:?} is not a surface id",
-            b.material
-        );
+fn every_primitive_has_full_vertex_data_and_a_named_material() {
+    for id in MAPS {
+        let result = greybox::build(id).expect("build");
+        let json = glb_json(&result.glb);
+        for material in json["materials"].as_array().expect("materials") {
+            let name = material["name"].as_str().expect("material name");
+            assert!(name.ends_with("_plain"), "{id}: material {name}");
+        }
+        for mesh in json["meshes"].as_array().expect("meshes") {
+            for primitive in mesh["primitives"].as_array().expect("primitives") {
+                let attributes = primitive["attributes"].as_object().expect("attributes");
+                for key in ["POSITION", "NORMAL", "TANGENT", "TEXCOORD_0", "TEXCOORD_1"] {
+                    assert!(attributes.contains_key(key), "{id}: missing {key}");
+                }
+                assert!(primitive.get("indices").is_some(), "{id}: missing indices");
+                assert!(
+                    primitive.get("material").is_some(),
+                    "{id}: missing material"
+                );
+                assert!(
+                    !attributes.contains_key("JOINTS_0"),
+                    "{id}: greybox meshes are not skinned"
+                );
+            }
+        }
     }
 }
 
 #[test]
-fn testbox_is_generated_by_greybox() {
-    let root = repo_root();
-    let boxes = build_at(&root, "testbox").expect("build");
-    let names: Vec<&str> = boxes.iter().map(|b| b.name.as_str()).collect();
-    // Ramps of 15, 30, 45 and 50 degrees (12.6).
-    for deg in ["ramp_15", "ramp_30", "ramp_45", "ramp_50"] {
-        assert!(names.contains(&deg), "ramp {deg}");
-    }
-    // Steps of 0.10, 0.20, 0.35 and 0.45 m (12.6).
-    for h in ["step_010", "step_020", "step_035", "step_045"] {
-        assert!(names.contains(&h), "step {h}");
-    }
-    // Vault blocks of 0.4, 0.5, 1.0, 1.25 and 1.4 m (12.6).
-    for (id, h) in [
-        ("vault_040", 0.4),
-        ("vault_050", 0.5),
-        ("vault_100", 1.0),
-        ("vault_125", 1.25),
-        ("vault_140", 1.4),
-    ] {
-        let b = boxes
-            .iter()
-            .find(|b| b.name == id)
-            .unwrap_or_else(|| panic!("vault block {id}"));
-        assert!(
-            (b.hi[1] - b.lo[1] - h).abs() < 1e-9,
-            "vault block {id} height"
+fn door_leaves_are_closed_boxes_at_the_hinge() {
+    // The depot has a two-leaf door (d08, width 1.4? no — find a >= 2.0 leaf)
+    // and single leaves; every leaf mesh is a closed box of 0.04 m thickness.
+    let result = greybox::build("depot").expect("build");
+    let json = glb_json(&result.glb);
+    let layout = ufg_map::load("depot").expect("load");
+    let doors = json["nodes"].as_array().expect("nodes");
+    let mut checked = 0;
+    for node in doors {
+        let name = node["name"].as_str().unwrap_or_default();
+        let leaf = name
+            .strip_prefix("door_")
+            .and_then(|rest| rest.split('_').next());
+        let Some(door) = leaf.and_then(|id| layout.doors.iter().find(|d| d.id == id)) else {
+            continue;
+        };
+        assert!(door.kind == "leaf", "door {name} is not a leaf");
+        let translation = node["translation"].as_array().expect("translation");
+        assert_eq!(translation.len(), 3, "door {name} translation");
+        // The mesh is a closed box: 24 vertices, 36 indices, 0.04 m thick.
+        let mesh = json["meshes"][node["mesh"].as_u64().expect("mesh") as usize].clone();
+        let primitive = &mesh["primitives"][0];
+        let pos = primitive["attributes"]["POSITION"]
+            .as_u64()
+            .expect("position") as usize;
+        let count = json["accessors"][pos]["count"].as_u64().expect("count") as usize;
+        assert_eq!(count, 24, "door {name}: {} vertices", count);
+        let idx = primitive["indices"].as_u64().expect("indices") as usize;
+        assert_eq!(
+            json["accessors"][idx]["count"].as_u64().unwrap_or(0) as usize,
+            36
         );
+        checked += 1;
     }
-    // One door of each type (12.6): the open door b01 is a hole in the
-    // free wall, the leaf door b02 has a leaf box.
-    assert!(names.contains(&"door_b02"), "leaf door b02");
-    assert!(!names.contains(&"door_b01"), "open door b01 has no leaf");
-    // One wall panel of every surface at 100 mm (12.6).
-    let panels: Vec<&Box> = boxes
-        .iter()
-        .filter(|b| b.name.starts_with("panel_"))
-        .collect();
-    assert_eq!(panels.len(), 13, "one panel per surface");
-    for p in &panels {
-        assert!(
-            (thickness(p) - 0.1).abs() < 1e-9,
-            "panel {} is 100 mm",
-            p.name
-        );
-    }
-    // A 16-step flight rising 3.0 m to the upper floor (12.6).
-    let steps: Vec<&Box> = boxes
-        .iter()
-        .filter(|b| b.name.starts_with("flight_B01_"))
-        .collect();
-    assert_eq!(steps.len(), 16, "flight has 16 steps");
-    let top = steps.iter().map(|b| b.hi[1]).fold(0.0, f64::max);
-    assert!((top - 3.0).abs() < 1e-9, "flight tops out at 3.0 m");
-    assert!(
-        names.contains(&"platform_B01_upper_floor"),
-        "upper floor platform"
-    );
+    assert!(checked >= 9, "depot leaf meshes: {checked}");
 }

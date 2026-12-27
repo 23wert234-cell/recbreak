@@ -18,3 +18,5 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+ufg_core = { workspace = true }
+ufg_map = { workspace = true }

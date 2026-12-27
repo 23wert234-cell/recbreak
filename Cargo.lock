@@ -11392,6 +11392,8 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
+ "ufg_core",
+ "ufg_map",
 ]
 
 [[package]]
