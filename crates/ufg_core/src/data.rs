@@ -120,7 +120,8 @@ pub const TESTBOX_RON: &str = include_str!("../../../data/maps/testbox.layout.ro
 
 /// Gameplay files (2.3), name and embedded text, sorted by name. Excludes the
 /// presentation-only files (quality, lens, materials, anims, sounds, strings).
-const GAMEPLAY_FILES: [(&str, &str); 12] = [
+pub const GAMEPLAY_FILES: [(&str, &str); 14] = [
+    ("bots.ron", BOTS_RON),
     ("camera.ron", CAMERA_RON),
     ("grenades.ron", GRENADES_RON),
     ("hitboxes.ron", HITBOXES_RON),
@@ -131,6 +132,7 @@ const GAMEPLAY_FILES: [(&str, &str); 12] = [
     ("maps/ward.layout.ron", WARD_RON),
     ("modes.ron", MODES_RON),
     ("player.ron", PLAYER_RON),
+    ("surfaces.ron", SURFACES_RON),
     ("weapons.ron", WEAPONS_RON),
     ("zombies.ron", ZOMBIES_RON),
 ];
@@ -1931,6 +1933,7 @@ pub struct Door {
     pub a: String,
     pub b: String,
     pub axis: String,
+    pub wall: f64,
     pub at: f64,
     pub y: f64,
     pub width: f64,

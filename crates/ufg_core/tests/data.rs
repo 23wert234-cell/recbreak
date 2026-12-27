@@ -78,3 +78,85 @@ fn data_hash_is_stable_and_excludes_presentation_files() {
     assert_eq!(h, data::data_hash(), "hash is deterministic");
     assert_ne!(h, [0u8; 32]);
 }
+
+/// Every data file except the six presentation files (2.3) is in DATA_HASH.
+#[test]
+fn gameplay_files_are_every_data_file_except_presentation() {
+    let strings_en = include_str!("../../../data/strings/en.ron");
+    let all: Vec<(&str, &str)> = vec![
+        ("player.ron", data::PLAYER_RON),
+        ("camera.ron", data::CAMERA_RON),
+        ("weapons.ron", data::WEAPONS_RON),
+        ("surfaces.ron", data::SURFACES_RON),
+        ("grenades.ron", data::GRENADES_RON),
+        ("hitboxes.ron", data::HITBOXES_RON),
+        ("quality.ron", data::QUALITY_RON),
+        ("lens.ron", data::LENS_RON),
+        ("materials.ron", data::MATERIALS_RON),
+        ("anims.ron", data::ANIMS_RON),
+        ("sounds.ron", data::SOUNDS_RON),
+        ("bots.ron", data::BOTS_RON),
+        ("modes.ron", data::MODES_RON),
+        ("zombies.ron", data::ZOMBIES_RON),
+        ("maps/depot.layout.ron", data::DEPOT_RON),
+        ("maps/tower.layout.ron", data::TOWER_RON),
+        ("maps/ward.layout.ron", data::WARD_RON),
+        ("maps/range.layout.ron", data::RANGE_RON),
+        ("maps/testbox.layout.ron", data::TESTBOX_RON),
+        ("strings/en.ron", strings_en),
+    ];
+    let presentation = [
+        "quality.ron",
+        "lens.ron",
+        "materials.ron",
+        "anims.ron",
+        "sounds.ron",
+        "strings/en.ron",
+    ];
+    let mut expected: Vec<&str> = all
+        .iter()
+        .map(|(n, _)| *n)
+        .filter(|n| !presentation.contains(n))
+        .collect();
+    expected.sort_unstable();
+    let mut actual: Vec<&str> = data::GAMEPLAY_FILES.iter().map(|(n, _)| *n).collect();
+    actual.sort_unstable();
+    assert_eq!(expected, actual, "DATA_HASH file list");
+}
+
+/// `.gitattributes` keeps line endings uniform so Windows and Linux agree on
+/// every hash (fix 4).
+#[test]
+fn gitattributes_normalises_and_no_data_file_has_cr() {
+    let gitattributes = include_str!("../../../.gitattributes");
+    assert!(
+        gitattributes.contains("* text=auto eol=lf"),
+        "gitattributes rule"
+    );
+    let strings_en = include_str!("../../../data/strings/en.ron");
+    let all: Vec<(&str, &str)> = vec![
+        ("player.ron", data::PLAYER_RON),
+        ("camera.ron", data::CAMERA_RON),
+        ("weapons.ron", data::WEAPONS_RON),
+        ("surfaces.ron", data::SURFACES_RON),
+        ("grenades.ron", data::GRENADES_RON),
+        ("hitboxes.ron", data::HITBOXES_RON),
+        ("quality.ron", data::QUALITY_RON),
+        ("lens.ron", data::LENS_RON),
+        ("materials.ron", data::MATERIALS_RON),
+        ("anims.ron", data::ANIMS_RON),
+        ("sounds.ron", data::SOUNDS_RON),
+        ("bots.ron", data::BOTS_RON),
+        ("modes.ron", data::MODES_RON),
+        ("zombies.ron", data::ZOMBIES_RON),
+        ("maps/depot.layout.ron", data::DEPOT_RON),
+        ("maps/tower.layout.ron", data::TOWER_RON),
+        ("maps/ward.layout.ron", data::WARD_RON),
+        ("maps/range.layout.ron", data::RANGE_RON),
+        ("maps/testbox.layout.ron", data::TESTBOX_RON),
+        ("strings/en.ron", strings_en),
+    ];
+    for (name, text) in all {
+        assert!(!text.contains('\r'), "{name} contains CR");
+    }
+}
