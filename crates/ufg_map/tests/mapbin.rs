@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use ufg_map::mapbin::{self, Marker, VERSION};
+use ufg_map::mapbin::{self, Layer, Marker, PortalKind, VERSION};
 use ufg_map::validate;
 
 const MAPS: [&str; 5] = ["depot", "tower", "ward", "range", "testbox"];
@@ -170,4 +170,145 @@ fn portals_doors_and_rooms_cover_every_row() {
         // One PVS bitset per room with the own bit set.
         assert_eq!(bin.pvs.len(), layout.rooms.len());
     }
+}
+
+#[test]
+fn colliders_are_the_geometry_solids() {
+    // SPEC.md 12.8: geometry::build is the only code path; map.bin
+    // colliders are its solids, unchanged.
+    for id in MAPS {
+        let layout = ufg_map::load(id).unwrap();
+        let bin = mapbin::from_layout(&layout).expect("build");
+        let geometry = ufg_map::geometry::build(&layout).unwrap();
+        assert_eq!(bin.colliders, geometry.solids, "{id} colliders");
+    }
+}
+
+/// Does the segment p0..p1 hit the box min..max?
+fn segment_hits_box(p0: [f32; 3], p1: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
+    let mut tmin = 0.0f32;
+    let mut tmax = 1.0f32;
+    for k in 0..3 {
+        let d = p1[k] - p0[k];
+        if d.abs() < 1.0e-6 {
+            if p0[k] < min[k] || p0[k] > max[k] {
+                return false;
+            }
+        } else {
+            let inv = 1.0 / d;
+            let (t0, t1) = ((min[k] - p0[k]) * inv, (max[k] - p0[k]) * inv);
+            let (lo, hi) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+            tmin = tmin.max(lo);
+            tmax = tmax.min(hi);
+            if tmin > tmax {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn solid_box(s: &mapbin::Solid) -> ([f32; 3], [f32; 3]) {
+    match &s.shape {
+        mapbin::Shape::Box { min, max } => (*min, *max),
+        mapbin::Shape::Wedge { min, max, .. } => (*min, *max),
+        mapbin::Shape::Hull { points } => {
+            let mut min = [f32::MAX; 3];
+            let mut max = [f32::MIN; 3];
+            for p in points {
+                for k in 0..3 {
+                    min[k] = min[k].min(p[k]);
+                    max[k] = max[k].max(p[k]);
+                }
+            }
+            (min, max)
+        }
+    }
+}
+
+#[test]
+fn every_door_is_free_for_a_ray() {
+    // SPEC.md 2.4: a ray through the opening centre, 1.0 m both sides of
+    // the wall plane, 1.0 m above the door floor, hits no World collider.
+    for id in MAPS {
+        let layout = ufg_map::load(id).unwrap();
+        let bin = mapbin::from_layout(&layout).expect("build");
+        for d in &bin.doors {
+            if d.portal == 255 {
+                continue; // same-room door: no portal (12.6)
+            }
+            let p = &bin.portals[d.portal as usize];
+            let (min, max) = (p.min, p.max);
+            // The portal rect is the opening in the wall plane: the wall
+            // coordinate is constant, the two varying slots hold the range
+            // along the wall and the height. A ray runs through the
+            // opening centre along the wall-plane axis, 1.0 m both sides,
+            // 1.0 m above the door floor.
+            let (p0, p1) = if min[0] == max[0] {
+                let wall = min[0];
+                let centre = (min[1] + max[1]) / 2.0;
+                let height = min[2] + 1.0;
+                ([wall - 1.0, height, centre], [wall + 1.0, height, centre])
+            } else {
+                let wall = min[1];
+                let centre = (min[0] + max[0]) / 2.0;
+                let height = min[2] + 1.0;
+                ([centre, height, wall - 1.0], [centre, height, wall + 1.0])
+            };
+            for s in &bin.colliders {
+                if s.layer != Layer::World {
+                    continue;
+                }
+                let (lo, hi) = solid_box(s);
+                assert!(
+                    !segment_hits_box(p0, p1, lo, hi),
+                    "{id} door {} blocked by a {:#?} solid",
+                    d.id,
+                    s.part
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn depot_has_24_portals_and_the_last_is_the_stair() {
+    // SPEC.md 12.2: 23 doors plus the slab hole over the D07 flight.
+    let layout = ufg_map::load("depot").unwrap();
+    let bin = mapbin::from_layout(&layout).expect("build");
+    assert_eq!(bin.portals.len(), 24);
+    let last = bin.portals.last().unwrap();
+    assert!(matches!(last.kind, PortalKind::Stair));
+    let room_of = |id: &str| layout.rooms.iter().position(|r| r.id == id).unwrap() as u8;
+    assert_eq!((last.a, last.b), (room_of("D07"), room_of("D14")));
+}
+
+#[test]
+fn broken_files_error_without_panicking() {
+    // SPEC.md 2.4: wrong version, wrong hash, damaged file, random bytes
+    // and an unknown index each error naming the file and the reason.
+    let layout = ufg_map::load("depot").unwrap();
+    let bin = mapbin::from_layout(&layout).expect("build");
+
+    let mut wrong_version = bin.clone();
+    wrong_version.version = 3;
+    let e = mapbin::decode(&mapbin::encode(&wrong_version).unwrap()).unwrap_err();
+    assert!(e.contains("map.bin") && e.contains("version"), "{e}");
+
+    let mut wrong_hash = bin.clone();
+    wrong_hash.data_hash = [0; 32];
+    let e = mapbin::decode(&mapbin::encode(&wrong_hash).unwrap()).unwrap_err();
+    assert!(e.contains("map.bin") && e.contains("hash"), "{e}");
+
+    let good = mapbin::encode(&bin).unwrap();
+    let e = mapbin::decode(&good[..good.len() / 2]).unwrap_err();
+    assert!(e.contains("map.bin"), "{e}");
+
+    let e = mapbin::decode(b"not a map at all").unwrap_err();
+    assert!(e.contains("map.bin"), "{e}");
+
+    let mut bad_index = bin.clone();
+    bad_index.portals[0].a = 200;
+    let e = mapbin::decode(&mapbin::encode(&bad_index).unwrap()).unwrap_err();
+    assert!(e.contains("map.bin") && e.contains("out of range"), "{e}");
 }

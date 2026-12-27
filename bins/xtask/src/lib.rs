@@ -2,6 +2,6 @@
 #![forbid(unsafe_code)]
 
 pub mod glb;
-pub mod greybox;
+pub use ufg_map::greybox;
 pub mod lint_assets;
 pub mod placeholders;

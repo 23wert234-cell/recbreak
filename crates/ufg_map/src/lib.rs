@@ -11,6 +11,8 @@
 pub use ufg_core::data::{Cover, Door, Layout, Room};
 
 pub mod geometry;
+pub mod glb;
+pub mod greybox;
 pub mod mapbin;
 pub mod props;
 
