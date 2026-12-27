@@ -8,6 +8,7 @@ use ufg_core::data;
 
 const SPEC: &str = include_str!("../../../docs/spec/12-maps.md");
 const SPEC_RENDER: &str = include_str!("../../../docs/spec/06-rendering.md");
+const SPEC_ASSETS: &str = include_str!("../../../docs/spec/02-assets.md");
 
 /// The twelve layout lists of SPEC.md 12.8.
 const LISTS: [&str; 12] = [
@@ -591,4 +592,51 @@ fn materials_match_the_spec_table() {
             s.id
         );
     }
+}
+
+/// The 2.3 table lists every file `load_all` reads. The `maps/<id>.layout.ron`
+/// row is five files; `strings/en.ron` is loaded by `ufg_ui`, not by `load_all`.
+#[test]
+fn load_all_reads_every_file_of_the_2_3_table() {
+    let mut files: Vec<String> = Vec::new();
+    let mut in_table = false;
+    for line in SPEC_ASSETS.lines() {
+        if line.starts_with("## 2.3") {
+            in_table = true;
+            continue;
+        }
+        if in_table && line.starts_with("## ") {
+            break;
+        }
+        if !in_table || !line.starts_with('|') {
+            continue;
+        }
+        let cells: Vec<String> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|c| c.trim().to_string())
+            .collect();
+        if cells.len() < 2 {
+            continue;
+        }
+        if cells[0] == "File"
+            || cells
+                .iter()
+                .all(|c| c.chars().all(|ch| ch == '-' || ch == ':' || ch == ' '))
+        {
+            continue; // header row and separator row
+        }
+        let name = cells[0].trim_matches('`').to_string();
+        if name == "maps/<id>.layout.ron" {
+            for id in ["depot", "tower", "ward", "range", "testbox"] {
+                files.push(id.to_owned());
+            }
+        } else if name != "strings/en.ron" {
+            files.push(name);
+        }
+    }
+    let loaded: Vec<&str> = data::loaded_files().iter().map(|(n, _)| *n).collect();
+    assert_eq!(loaded.len(), files.len());
+    assert_eq!(loaded, files);
 }

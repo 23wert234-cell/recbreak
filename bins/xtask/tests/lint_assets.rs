@@ -194,7 +194,51 @@ fn unused_key_fails() {
     let err = lint_assets::check_strings(&dir.join("data"), &[dir.join("src")])
         .expect_err("an unreferenced key fails");
     assert!(err.contains("key \"b\""), "{err}");
-    assert!(err.contains("used by no Rust source"), "{err}");
+    assert!(err.contains("list it there"), "{err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The `KEYS` list defines the keys; it does not use them (SPEC.md 13.6).
+#[test]
+fn keys_list_does_not_count_as_usage() {
+    let dir = temp_dir("keys-list");
+    write(
+        &dir,
+        "data/strings/en.ron",
+        "(\n    \"a\": \"A\",\n    \"b\": \"B\",\n)",
+    );
+    write(
+        &dir,
+        "crates/ufg_ui/src/lib.rs",
+        "pub const KEYS: &[&str] = &[\"a\", \"b\"];
+",
+    );
+    let err = lint_assets::check_strings(&dir.join("data"), &[dir.join("crates")])
+        .expect_err("keys only in the KEYS list must fail");
+    assert!(err.contains("key \"a\""), "{err}");
+    assert!(err.contains("key \"b\""), "{err}");
+    // Listed in unused.txt: passes.
+    write(&dir, "data/strings/unused.txt", "a\nb\n");
+    lint_assets::check_strings(&dir.join("data"), &[dir.join("crates")])
+        .expect("listed unused keys must pass");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A key that Rust source uses must not be listed in unused.txt.
+#[test]
+fn used_key_in_unused_txt_fails() {
+    let dir = temp_dir("used-in-unused");
+    write(
+        &dir,
+        "data/strings/en.ron",
+        "(\n    \"a\": \"A\",\n    \"b\": \"B\",\n)",
+    );
+    write(&dir, "src/ui.rs", "fn main() { draw(Text(\"a\")); }");
+    write(&dir, "data/strings/unused.txt", "a\n");
+    let err = lint_assets::check_strings(&dir.join("data"), &[dir.join("src")])
+        .expect_err("a used key listed in unused.txt must fail");
+    assert!(err.contains("key \"a\""), "{err}");
+    assert!(err.contains("remove its line"), "{err}");
     let _ = fs::remove_dir_all(&dir);
 }
 

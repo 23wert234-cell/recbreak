@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 
 /// SPEC.md 13.6 — every text key in `data/strings/en.ron`. Screen code
 /// takes its strings through these keys; `xtask lint-assets` fails on keys
-/// that no Rust source references, on `Text` literals that are not keys,
-/// and on duplicate keys.
+/// that no Rust source uses yet (they belong in `data/strings/unused.txt`),
+/// on `Text` literals that are not keys, and on duplicate keys.
 pub const KEYS: &[&str] = &[
     "game.title",
     "menu.play",

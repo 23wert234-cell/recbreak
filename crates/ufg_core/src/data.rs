@@ -2169,83 +2169,103 @@ pub fn parse_file(name: &str, text: &str) -> Result<Section, DataError> {
     }
 }
 
-fn expect_player(s: Section) -> Player {
-    match s {
-        Section::Player(v) => v,
-        _ => unreachable!("wrong section"),
-    }
-}
-
-/// Parse and validate every data file, then check the cross-file rules. Stops
-/// the program on the first problem.
-pub fn load_all() -> Result<AllData, DataError> {
-    let player = expect_player(parse_file("player.ron", PLAYER_RON)?);
-    let camera = match parse_file("camera.ron", CAMERA_RON)? {
-        Section::Camera(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let weapons = match parse_file("weapons.ron", WEAPONS_RON)? {
-        Section::Weapons(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let surfaces = match parse_file("surfaces.ron", SURFACES_RON)? {
-        Section::Surfaces(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let grenades = match parse_file("grenades.ron", GRENADES_RON)? {
-        Section::Grenades(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let hitboxes = match parse_file("hitboxes.ron", HITBOXES_RON)? {
-        Section::Hitboxes(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let quality = match parse_file("quality.ron", QUALITY_RON)? {
-        Section::Quality(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let lens = match parse_file("lens.ron", LENS_RON)? {
-        Section::Lens(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let materials = match parse_file("materials.ron", MATERIALS_RON)? {
-        Section::Materials(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let anims = match parse_file("anims.ron", ANIMS_RON)? {
-        Section::Anims(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let sounds = match parse_file("sounds.ron", SOUNDS_RON)? {
-        Section::Sounds(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let bots = match parse_file("bots.ron", BOTS_RON)? {
-        Section::Bots(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let modes = match parse_file("modes.ron", MODES_RON)? {
-        Section::Modes(v) => v,
-        _ => unreachable!("wrong section"),
-    };
-    let zombies = match parse_file("zombies.ron", ZOMBIES_RON)? {
-        Section::Zombies(v) => *v,
-        _ => unreachable!("wrong section"),
-    };
-    let map_files = [
+/// Every file [`load_all`] reads, with the embedded text. The order is the
+/// 2.3 table with the `maps/<id>.layout.ron` row expanded to its five files;
+/// `strings/en.ron` is loaded by `ufg_ui`, not by `load_all`.
+pub fn loaded_files() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("player.ron", PLAYER_RON),
+        ("camera.ron", CAMERA_RON),
+        ("weapons.ron", WEAPONS_RON),
+        ("surfaces.ron", SURFACES_RON),
+        ("grenades.ron", GRENADES_RON),
+        ("hitboxes.ron", HITBOXES_RON),
+        ("quality.ron", QUALITY_RON),
+        ("lens.ron", LENS_RON),
+        ("materials.ron", MATERIALS_RON),
+        ("anims.ron", ANIMS_RON),
+        ("sounds.ron", SOUNDS_RON),
+        ("bots.ron", BOTS_RON),
+        ("modes.ron", MODES_RON),
+        ("zombies.ron", ZOMBIES_RON),
         ("depot", DEPOT_RON),
         ("tower", TOWER_RON),
         ("ward", WARD_RON),
         ("range", RANGE_RON),
         ("testbox", TESTBOX_RON),
-    ];
+    ]
+}
+
+/// Parse and validate every data file, then check the cross-file rules. Stops
+/// the program on the first problem.
+pub fn load_all() -> Result<AllData, DataError> {
+    let mut sections = Vec::new();
+    for (name, text) in loaded_files() {
+        sections.push(parse_file(name, text)?);
+    }
+    let mut it = sections.into_iter();
+    let player = match it.next() {
+        Some(Section::Player(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let camera = match it.next() {
+        Some(Section::Camera(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let weapons = match it.next() {
+        Some(Section::Weapons(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let surfaces = match it.next() {
+        Some(Section::Surfaces(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let grenades = match it.next() {
+        Some(Section::Grenades(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let hitboxes = match it.next() {
+        Some(Section::Hitboxes(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let quality = match it.next() {
+        Some(Section::Quality(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let lens = match it.next() {
+        Some(Section::Lens(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let materials = match it.next() {
+        Some(Section::Materials(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let anims = match it.next() {
+        Some(Section::Anims(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let sounds = match it.next() {
+        Some(Section::Sounds(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let bots = match it.next() {
+        Some(Section::Bots(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let modes = match it.next() {
+        Some(Section::Modes(v)) => v,
+        _ => unreachable!("wrong section"),
+    };
+    let zombies = match it.next() {
+        Some(Section::Zombies(v)) => *v,
+        _ => unreachable!("wrong section"),
+    };
     let mut maps = Vec::new();
-    for (name, text) in map_files {
-        let layout = match parse_file(name, text)? {
+    for s in it {
+        maps.push(match s {
             Section::Layout(v) => v,
             _ => unreachable!("wrong section"),
-        };
-        maps.push(layout);
+        });
     }
 
     // Cross-file rules.
