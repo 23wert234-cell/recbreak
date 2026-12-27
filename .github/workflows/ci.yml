@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: install system packages
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers
       - name: cargo fmt --check
         run: cargo fmt --check
       - name: cargo clippy
@@ -31,9 +33,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: install system packages
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers
-      - uses: taiki-e/install-action@v2
-        with:
-          nextest: 0.9.9
+      - name: install nextest
+        run: |
+          curl -sL -o nextest.tar.gz https://github.com/nextest/cargo-nextest/releases/download/0.9.9/cargo-nextest-0.9.9-x86_64-unknown-linux-gnu.tar.gz
+          tar xzf nextest.tar.gz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: cargo nextest run
         run: cargo nextest run --workspace
 
@@ -41,9 +45,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2
-        with:
-          nextest: 0.9.9
+      - name: install nextest
+        run: |
+          curl -sL -o nextest.zip https://github.com/nextest/cargo-nextest/releases/download/0.9.9/cargo-nextest-0.9.9-x86_64-pc-windows-msvc.zip
+          Expand-Archive nextest.zip -DestinationPath nextest
+          Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\nextest"
       # Image tests are skipped on Windows (15.4); none exist yet.
       - name: cargo nextest run
         run: cargo nextest run --workspace
