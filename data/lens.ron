@@ -1,0 +1,20 @@
+// SPEC.md 06 — Lens pass constants (6.3).
+(
+    default_fov_deg: 100.0,
+    fov_min_deg: 85.0,
+    fov_max_deg: 110.0,
+    colour_fringe_offset: 0.004,
+    sharpening: (neighbour_pixels: 1.25, amount: 0.35, limit: 0.08),
+    chroma_blocks: 4,
+    grain: (amplitude: 0.045, luma_factor: 0.7, texture_size: 128, offset_hz: 30.0),
+    dark_crush: (amount: 0.012, divisor: 0.988),
+    vignette: (amount: 0.55, start: 0.55, end: 1.05),
+    zoom: (
+        iron_dot_multiplier: 1.25,
+        scope_4x: 4.0,
+        scope_6x: 6.0,
+        scope_fov_ads_start: 0.8,
+        scope_mask_ads_start: 0.9,
+    ),
+    marker_near_threshold: 0.0001,
+)
