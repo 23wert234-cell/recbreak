@@ -47,7 +47,7 @@ fn num(s: &str) -> f64 {
 }
 
 fn range(s: &str) -> Vec<f64> {
-    s.split(',').map(|p| num(p)).collect()
+    s.split(',').map(num).collect()
 }
 
 fn tags(s: &str) -> Vec<String> {
@@ -61,7 +61,7 @@ fn tags(s: &str) -> Vec<String> {
 fn layout(map: &str) -> data::Layout {
     match data::parse_file(
         map,
-        &match map {
+        match map {
             "depot" => data::DEPOT_RON,
             "tower" => data::TOWER_RON,
             _ => data::WARD_RON,
