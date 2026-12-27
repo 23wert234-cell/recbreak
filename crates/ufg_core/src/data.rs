@@ -1055,50 +1055,63 @@ fn validate_lens(file: &str, text: &str, l: &Lens) -> Result<(), DataError> {
 
 // ---------------------------------------------------------------- materials
 
+/// One material record (SPEC.md 6.6). The client creates either material
+/// type from the same record; the texture set has the name of the ID.
 #[derive(Deserialize)]
-pub struct Material {
+pub struct MaterialDef {
     pub id: String,
-    pub texture_set: Option<String>,
-    pub surface_id: Option<String>,
-    pub tint: Vec<f64>,
-    pub roughness_factor: f64,
+    pub surface: String,
+    pub tint: [u8; 3],
+    pub roughness: f32,
+    pub metallic: f32,
     pub cutout: bool,
     pub double_sided: bool,
-    pub emissive_strength: f64,
-    pub lightmap_exposure: Option<f64>,
-    pub block_divisor: Option<f64>,
-    pub block_tint_variation: Option<f64>,
-    pub opacity: Option<f64>,
-    pub offset_above_surface: Option<f64>,
-    pub variants_per_effect: Option<u32>,
+    pub emissive_strength: f32,
 }
 
-fn validate_materials(file: &str, text: &str, materials: &[Material]) -> Result<(), DataError> {
+fn validate_materials(file: &str, text: &str, materials: &[MaterialDef]) -> Result<(), DataError> {
     let ids: Vec<&str> = materials.iter().map(|m| m.id.as_str()).collect();
     unique_ids(file, text, &ids)?;
+    // The surface table the materials reference (6.6).
+    let surfaces: Vec<Surface> = ron::from_str(SURFACES_RON)
+        .map_err(|e| DataError::new(file, text, "id:", format!("surfaces.ron: {e}")))?;
     for m in materials {
-        non_negative(
-            file,
-            text,
-            m.roughness_factor,
-            format!("roughness_factor: {}", m.roughness_factor),
-            "roughness factor must be non-negative",
-        )?;
-        non_negative(
-            file,
-            text,
-            m.emissive_strength,
-            format!("emissive_strength: {}", m.emissive_strength),
-            "emissive strength must be non-negative",
-        )?;
-        if let Some(o) = m.opacity {
-            unit_interval(
+        if !surfaces.iter().any(|s| s.id == m.surface) {
+            return Err(DataError::new(
                 file,
                 text,
-                o,
-                format!("opacity: {}", o),
-                "opacity must be within 0..=1",
-            )?;
+                &m.surface,
+                format!("surface {:?} is not in surfaces.ron", m.surface),
+            ));
+        }
+        unit_interval(
+            file,
+            text,
+            m.roughness as f64,
+            format!("roughness: {}", m.roughness),
+            "roughness must be within 0..=1",
+        )?;
+        unit_interval(
+            file,
+            text,
+            m.metallic as f64,
+            format!("metallic: {}", m.metallic),
+            "metallic must be within 0..=1",
+        )?;
+        if m.emissive_strength < 0.0 {
+            return Err(DataError::new(
+                file,
+                text,
+                "emissive_strength",
+                format!("emissive_strength: {}", m.emissive_strength),
+            ));
+        }
+    }
+    // "materials.ron starts with one material per surface" (6.6).
+    for s in &surfaces {
+        let id = format!("{}_plain", s.id);
+        if !ids.contains(&id.as_str()) {
+            return Err(DataError::new(file, text, &id, format!("no material {id}")));
         }
     }
     Ok(())
@@ -2041,7 +2054,7 @@ pub struct AllData {
     pub hitboxes: Hitboxes,
     pub quality: Vec<QualityLevel>,
     pub lens: Lens,
-    pub materials: Vec<Material>,
+    pub materials: Vec<MaterialDef>,
     pub anims: Anims,
     pub sounds: Sounds,
     pub bots: Bots,
@@ -2060,7 +2073,7 @@ pub enum Section {
     Hitboxes(Hitboxes),
     Quality(Vec<QualityLevel>),
     Lens(Lens),
-    Materials(Vec<Material>),
+    Materials(Vec<MaterialDef>),
     Anims(Anims),
     Sounds(Sounds),
     Bots(Bots),
@@ -2114,7 +2127,7 @@ pub fn parse_file(name: &str, text: &str) -> Result<Section, DataError> {
             Ok(Section::Lens(v))
         }
         "materials.ron" => {
-            let v: Vec<Material> = parse(name, text)?;
+            let v: Vec<MaterialDef> = parse(name, text)?;
             validate_materials(name, text, &v)?;
             Ok(Section::Materials(v))
         }

@@ -206,6 +206,45 @@ fn every_id_in_data_has_a_file_that_loads() {
             assert_eq!(img.width(), 64, "{}: width", path.display());
             assert_eq!(img.height(), 64, "{}: height", path.display());
         }
+        // 2.2 colours: bc is a checker of #FFFFFF and #A0A0A0 fields,
+        // n is #8080FF, orm is #FFFF00, e is black.
+        let bc = image::open(out.join("tex").join(format!("{}_bc.png", material.id)))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(
+            bc.get_pixel(4, 4).0,
+            [255, 255, 255, 255],
+            "{}: bc white",
+            material.id
+        );
+        assert_eq!(
+            bc.get_pixel(12, 4).0,
+            [160, 160, 160, 255],
+            "{}: bc grey",
+            material.id
+        );
+        let n = image::open(out.join("tex").join(format!("{}_n.png", material.id)))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(
+            n.get_pixel(4, 4).0,
+            [128, 128, 255, 255],
+            "{}: n",
+            material.id
+        );
+        let orm = image::open(out.join("tex").join(format!("{}_orm.png", material.id)))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(
+            orm.get_pixel(4, 4).0,
+            [255, 255, 0, 255],
+            "{}: orm",
+            material.id
+        );
+        let e = image::open(out.join("tex").join(format!("{}_e.png", material.id)))
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(e.get_pixel(4, 4).0, [0, 0, 0, 255], "{}: e", material.id);
     }
 
     let sounds: Sounds = read_ron(&root.join("data/sounds.ron"));
