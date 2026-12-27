@@ -186,12 +186,15 @@ fn markers_from_layout(l: &Layout) -> Vec<Marker> {
                         _ => continue,
                     };
                     match k.as_str() {
-                        "room" => match v {
-                            ron::Value::String(s) => rooms.push(s.as_str().to_owned()),
-                            _ => {}
-                        },
-                        "plant_volume" => match v {
-                            ron::Value::Seq(seq) if seq.len() == 4 => {
+                        "room" => {
+                            if let ron::Value::String(s) = v {
+                                rooms.push(s.as_str().to_owned());
+                            }
+                        }
+                        "plant_volume" => {
+                            if let ron::Value::Seq(seq) = v
+                                && seq.len() == 4
+                            {
                                 let mut out = [0.0f64; 4];
                                 for (i, item) in seq.iter().enumerate() {
                                     out[i] = match item {
@@ -213,8 +216,7 @@ fn markers_from_layout(l: &Layout) -> Vec<Marker> {
                                 }
                                 volumes.push(out);
                             }
-                            _ => {}
-                        },
+                        }
                         _ => {}
                     }
                 }
