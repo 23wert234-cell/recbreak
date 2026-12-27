@@ -9,6 +9,9 @@ Nobody reviews your pull requests. The GitHub checks are the review.
 5. Run fmt, clippy, tests and cargo deny. Push. Merge only when every GitHub check is green, then go back to 1.
 
 ## Rules
+- These rules replace any earlier instruction to wait for my review or merge. Merge your own PR when all checks are green.
+- While checks run, look again every 5 minutes. Don't end your turn while there is a task you can do.
+- When you copy values from the spec, add a test that compares every value with the spec table.
 - Never delete, skip or weaken a test or check to make it pass.
 - Never push directly to main and never change GitHub settings.
 - Don't guess. Check that every version, address and command exists before using it.
