@@ -1,12 +1,15 @@
 //! xtask — developer commands (SPEC.md 1.1).
 //!
 //! `lint-deps` enforces the crate dependency table of SPEC.md 1.2.
+//! `placeholders` writes a valid placeholder for every asset ID (2.2).
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+use xtask::placeholders;
 
 /// Crates that may depend on each other (SPEC.md 1.2). Everything not listed
 /// is forbidden. `ufg_testkit` may additionally be used as a dev-dependency
@@ -81,12 +84,35 @@ struct Cli {
 enum Command {
     /// Enforce the crate dependency table of SPEC.md 1.2.
     LintDeps,
+    /// Write a placeholder for every asset ID in data/ (SPEC.md 2.2).
+    Placeholders {
+        /// Asset data directory.
+        #[arg(long, default_value = "data")]
+        data: PathBuf,
+        /// Output directory for placeholders.
+        #[arg(long, default_value = "cooked")]
+        out: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Command::LintDeps => lint_deps(),
+        Command::Placeholders { data, out } => run_placeholders(data, out),
+    }
+}
+
+fn run_placeholders(data: PathBuf, out: PathBuf) -> ExitCode {
+    match placeholders::generate(&data, &out) {
+        Ok(count) => {
+            println!("placeholders: wrote {count} file(s) into {}", out.display());
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("placeholders: {message}");
+            ExitCode::FAILURE
+        }
     }
 }
 
