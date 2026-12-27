@@ -102,7 +102,7 @@ Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committe
 | tracing / tracing-subscriber | 0.1.45 / 0.3.24 | default / default, json | all |
 | image | 0.25.10 | png | xtask, dev-dependencies |
 | thiserror | 2.0.24 | default | all |
-| clap | 4.6.10 | derive | binaries |
+| clap | 4.6.10 | std, derive, help, usage, error-context | binaries |
 | directories | 6.0.0 | — | client, server |
 | sysinfo | 0.40.5 | default | client bench |
 | mimalloc | 3.7.3 | default | client, server |

@@ -1,0 +1,22 @@
+[package]
+name = "ufg-master"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_core = { workspace = true }
+lightyear_netcode = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+governor = { workspace = true }
+ureq = { workspace = true }
+base64 = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
