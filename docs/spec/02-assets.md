@@ -95,7 +95,7 @@ If a section names a value that is not in its data file yet, the task that imple
 | 5 Lightmap UVs | Second UV set by Blender Smart UV Project (66°) and Pack Islands, 8 texel margin, 32 texels per metre, pages of 2048×2048, at most 6 pages per lighting set |
 | 6 Lightmap bake | Section 2.5 |
 | 7 Probes | Section 2.5 |
-| 8 Collision | Walls, floors and doors from the layout as boxes; props from meshes named `col_*` as convex hulls (at most 32 vertices). Every collider has a surface ID. |
+| 8 Collision | All solids of 12.8 except `Cover`; instead of them the meshes named `col_*` as convex hulls (at most 32 vertices). Each `col_*` hull must lie within 0.10 m of the `Cover` box it replaces. Every collider has a surface ID. |
 | 9 Navigation | Chapter 09 |
 | 10 Room data | PVS, spawn points, portals, reverb class (chapters 08, 12) |
 | 11 Write | Files below |
@@ -125,7 +125,7 @@ pub struct MapBin {
     pub portals: Vec<Portal>,         // doors in table order, then stairs
     pub doors: Vec<DoorBin>,
     pub pvs: Vec<u32>,                // one per room; bit n = room n is visible; the own bit is set
-    pub colliders: Vec<Solid>,        // Geometry::solids of 12.8, then prop hulls from final art
+    pub colliders: Vec<Solid>,        // Geometry::solids of 12.8. With final art: see step 8
     pub spawns: Vec<SpawnPoint>,      // MAP-04
     pub navmesh: Vec<u8>,             // BOT-01, empty before
     pub tactical_points: Vec<TacticalPoint>, // BOT-02, empty before

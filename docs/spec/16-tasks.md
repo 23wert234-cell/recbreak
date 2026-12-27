@@ -65,7 +65,7 @@ Do everything that a program can check, label the pull request `needs-human` and
 | MAP-04 | PVS and spawn point generation | ufg-cook | MAP-03 | 12.1, 12.9 | Every pair of rooms with a free line between 100 000 random point pairs is in the PVS; numbers of spawn points equal the table in 12.9; no free line exists between the two team spawn rooms of a map (120 000 random pairs, 0.1 to 2.5 m high, `Cover` ignored) |
 | MAP-05 | Doors: state, movement, collision | ufg_sim | MAP-03 | 12.1, 3.3 | Leaf opens away from the user in 29 ticks; both doors in `testbox`; a Body in the way keeps the leaf open; a ray through the opening is free after 29 ticks |
 | PLR-01 | Input collection, bindings, toggles, remainder | ufg | CORE-08 | 3.2, 13.5 | Sum of ticks equals raw mouse counts |
-| PLR-02 | `step_move` without vault | ufg_sim | MAP-03, CORE-07 | 4.1–4.3, 4.9 | Rows Walk to Low beam of 4.9 and "No clipping" pass |
+| PLR-02 | `step_move` without vault | ufg_sim | MAP-03, CORE-07 | 4.1–4.3, 4.9 | All rows of the first table of 4.9 except Sprint, Jump and Fall pass, and "No clipping" |
 | PLR-03 | Stamina, sprint, fall damage | ufg_sim | PLR-02 | 4.2, 4.3, 4.9 | Rows Sprint, Jump and Fall of 4.9 pass; table values within 1 % |
 | PLR-04 | Lean with wall limit | ufg_sim | PLR-02 | 4.4, 4.9 | Test "Lean" of 4.9 passes |
 | PLR-05 | Vault and climb | ufg_sim | PLR-02 | 4.5, 4.9 | Vault table of 4.9 passes |
