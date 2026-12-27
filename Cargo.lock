@@ -9960,6 +9960,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ufg_core",
+ "zstd",
 ]
 
 [[package]]

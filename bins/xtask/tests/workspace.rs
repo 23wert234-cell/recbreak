@@ -334,6 +334,7 @@ fn users_of(token: &str) -> Vec<&'static str> {
         "render" => vec!["ufg_render"],
         "master" => vec!["ufg-master"],
         "sim" => vec!["ufg_sim"],
+        "map" => vec!["ufg_map"],
         "anim" => vec!["ufg_anim"],
         other => panic!("unknown Used-by token: {other}"),
     }

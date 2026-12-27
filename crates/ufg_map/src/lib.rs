@@ -9,6 +9,8 @@
 #![forbid(unsafe_code)]
 
 pub use ufg_core::data::{Cover, Door, Layout, Room};
+
+pub mod mapbin;
 use ufg_core::data::{DataError, Section};
 
 /// A layout name that does not exist is its own error.
