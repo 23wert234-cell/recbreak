@@ -5,7 +5,7 @@
 
 use serde::Deserialize;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
     pub id: String,
@@ -37,7 +37,7 @@ pub struct Layout {
     pub markers: Markers,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Room {
     pub id: String,
@@ -51,7 +51,7 @@ pub struct Room {
     pub tags: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Door {
     pub id: String,
@@ -66,7 +66,7 @@ pub struct Door {
     pub cost: u16,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Flight {
     pub room: String,
@@ -78,7 +78,7 @@ pub struct Flight {
     pub surface: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Platform {
     pub room: String,
@@ -90,7 +90,7 @@ pub struct Platform {
     pub name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Hole {
     pub room: String,
@@ -99,7 +99,7 @@ pub struct Hole {
     pub z: [f64; 2],
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Railing {
     pub room: String,
@@ -109,7 +109,7 @@ pub struct Railing {
     pub surface: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct FacadeOpening {
     pub room: String,
@@ -119,7 +119,7 @@ pub struct FacadeOpening {
     pub y: [f64; 2],
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Cover {
     pub room: String,
@@ -131,7 +131,7 @@ pub struct Cover {
     pub prop: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct ExtraSolid {
     pub id: String,
@@ -143,7 +143,7 @@ pub struct ExtraSolid {
     pub high: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     pub id: String,
@@ -153,7 +153,7 @@ pub struct Entry {
     pub kind: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Object {
     pub id: String,
@@ -164,7 +164,7 @@ pub struct Object {
     pub payload: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
     pub id: String,
@@ -176,7 +176,7 @@ pub struct Target {
 
 /// Mode markers (SPEC.md 12.2, 12.3, 12.4, 12.5). `plant_volume` is
 /// X minimum, X maximum, Z minimum, Z maximum; `yaw` is degrees.
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields, default)]
 pub struct Markers {
     pub bomb_attack_spawn: Option<String>,
@@ -189,14 +189,14 @@ pub struct Markers {
     pub player_spawn: Option<PlayerSpawn>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
     pub room: String,
     pub plant_volume: [f64; 4],
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerSpawn {
     pub pos: [f64; 3],

@@ -75,6 +75,7 @@ const TABLE: &[(&str, &[&str])] = &[
     ("ufg-server", &["ufg_server"]),
     ("ufg-master", &["ufg_core"]),
     ("ufg-cook", &["ufg_core", "ufg_map"]),
+    ("xtask", &["ufg_core", "ufg_map"]),
 ];
 
 #[derive(Parser)]
@@ -147,46 +148,20 @@ fn run_lint_assets() -> ExitCode {
 
 fn run_greybox(map: String, out: PathBuf) -> ExitCode {
     match greybox::build(&map) {
-        Ok(boxes) => {
-            let nodes: Vec<xtask::glb::MeshNode<'_>> = boxes
-                .iter()
-                .map(|b| xtask::glb::MeshNode {
-                    name: &b.name,
-                    geometry: xtask::glb::box_geometry(
-                        [
-                            ((b.lo[0] + b.hi[0]) / 2.0) as f32,
-                            ((b.lo[1] + b.hi[1]) / 2.0) as f32,
-                            ((b.lo[2] + b.hi[2]) / 2.0) as f32,
-                        ],
-                        [
-                            ((b.hi[0] - b.lo[0]) / 2.0) as f32,
-                            ((b.hi[1] - b.lo[1]) / 2.0) as f32,
-                            ((b.hi[2] - b.lo[2]) / 2.0) as f32,
-                        ],
-                    ),
-                    joints: &[],
-                })
-                .collect();
-            let glb = xtask::glb::build_glb(&nodes);
+        Ok(result) => {
             let path = out.join(format!("{map}.glb"));
-            if let Err(e) = std::fs::create_dir_all(&out).and_then(|_| std::fs::write(&path, &glb))
+            if let Err(e) =
+                std::fs::create_dir_all(&out).and_then(|_| std::fs::write(&path, &result.glb))
             {
                 eprintln!("greybox: {e}");
                 return ExitCode::FAILURE;
             }
-            match greybox::walkable(&map) {
-                Ok(()) => println!(
-                    "greybox: {} boxes, walked through, wrote {}",
-                    boxes.len(),
-                    path.display()
-                ),
-                Err(errors) => {
-                    for e in &errors {
-                        eprintln!("greybox: {e}");
-                    }
-                    return ExitCode::FAILURE;
-                }
-            }
+            println!(
+                "greybox: {} solids, {} meshes, wrote {}",
+                result.solids,
+                result.mesh_names.len(),
+                path.display()
+            );
             ExitCode::SUCCESS
         }
         Err(message) => {

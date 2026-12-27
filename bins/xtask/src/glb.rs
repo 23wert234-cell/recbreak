@@ -138,6 +138,18 @@ impl Gltf {
         self.add("meshes", json!({ "primitives": [primitive] }))
     }
 
+    fn material(&mut self, name: &str) -> usize {
+        let existing = self
+            .json
+            .get("materials")
+            .and_then(|m| m.as_array())
+            .and_then(|list| list.iter().position(|m| m["name"].as_str() == Some(name)));
+        if let Some(i) = existing {
+            return i;
+        }
+        self.add("materials", json!({ "name": name }))
+    }
+
     fn node(&mut self, name: &str, mesh: Option<usize>, skin: Option<usize>) -> usize {
         let mut node = json!({ "name": name });
         if let Some(mesh) = mesh {
@@ -328,6 +340,46 @@ pub struct MeshNode<'a> {
     pub geometry: (Vec<f32>, Vec<u32>),
     /// Joint names this node is bound to (one skin per node, rigid weights).
     pub joints: &'a [&'a str],
+}
+
+/// A mesh with the full vertex data of SPEC.md 12.8: positions, flat
+/// normals, tangents, UV0 (UV1 = UV0), a material name and a node
+/// translation (the origin, e.g. a door hinge).
+pub struct FullMesh {
+    pub name: String,
+    pub translation: [f32; 3],
+    pub positions: Vec<f32>,
+    pub normals: Vec<f32>,
+    pub tangents: Vec<f32>,
+    pub uv: Vec<f32>,
+    pub indices: Vec<u32>,
+    pub material: String,
+}
+
+/// Builds one GLB from full meshes: one node per mesh at its translation,
+/// one material per distinct name (12.8: the `.glb` contains only names).
+pub fn build_glb_full(meshes: &[FullMesh]) -> Vec<u8> {
+    let mut gltf = Gltf::new();
+    gltf.json["materials"] = json!([]);
+    for mesh in meshes {
+        let mat = gltf.material(&mesh.material);
+        let mut prim = json!({
+            "attributes": {
+                "POSITION": gltf.f32_accessor(&mesh.positions, "VEC3", None),
+                "NORMAL": gltf.f32_accessor(&mesh.normals, "VEC3", None),
+                "TANGENT": gltf.f32_accessor(&mesh.tangents, "VEC4", None),
+                "TEXCOORD_0": gltf.f32_accessor(&mesh.uv, "VEC2", None),
+            },
+            "indices": gltf.u32_accessor(&mesh.indices),
+            "material": mat,
+        });
+        prim["attributes"]["TEXCOORD_1"] = prim["attributes"]["TEXCOORD_0"].clone();
+        let mesh_idx = gltf.add("meshes", json!({ "primitives": [prim] }));
+        let node = gltf.node(&mesh.name, Some(mesh_idx), None);
+        gltf.json["nodes"][node]["translation"] = json!(mesh.translation);
+        gltf.child(0, node);
+    }
+    gltf.write_glb()
 }
 
 /// Builds one GLB. Each `MeshNode` becomes a mesh + node; skinned nodes get a
