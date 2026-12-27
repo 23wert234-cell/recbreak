@@ -2,6 +2,7 @@
 //!
 //! `lint-deps` enforces the crate dependency table of SPEC.md 1.2.
 //! `placeholders` writes a valid placeholder for every asset ID (2.2).
+//! `lint-assets` checks the CREDITS.ron registry (2.1) and text keys (13.6).
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -9,6 +10,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use xtask::lint_assets;
 use xtask::placeholders;
 
 /// Crates that may depend on each other (SPEC.md 1.2). Everything not listed
@@ -93,6 +95,8 @@ enum Command {
         #[arg(long, default_value = "cooked")]
         out: PathBuf,
     },
+    /// Check the CREDITS.ron registry (SPEC.md 2.1) and text keys (13.6).
+    LintAssets,
 }
 
 fn main() -> ExitCode {
@@ -100,6 +104,7 @@ fn main() -> ExitCode {
     match cli.command {
         Command::LintDeps => lint_deps(),
         Command::Placeholders { data, out } => run_placeholders(data, out),
+        Command::LintAssets => run_lint_assets(),
     }
 }
 
@@ -111,6 +116,19 @@ fn run_placeholders(data: PathBuf, out: PathBuf) -> ExitCode {
         }
         Err(message) => {
             eprintln!("placeholders: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_lint_assets() -> ExitCode {
+    match lint_assets::run(&std::path::PathBuf::from(".")) {
+        Ok(()) => {
+            println!("lint-assets: ok");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("{message}");
             ExitCode::FAILURE
         }
     }

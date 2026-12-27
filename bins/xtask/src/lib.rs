@@ -2,4 +2,5 @@
 #![forbid(unsafe_code)]
 
 pub mod glb;
+pub mod lint_assets;
 pub mod placeholders;
