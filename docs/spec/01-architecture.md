@@ -29,7 +29,7 @@ bins/
   ufg-cook/                asset cooker binary
   xtask/                   developer commands
 data/                      RON tables (chapter 02)
-assets_src/                source art and audio, Git LFS
+assets_src/                source art and audio, Git LFS; sculta/ holds model scripts as plain text
 cooked/                    cooker output, ignored by Git
 tools/blender/             Python scripts for Blender 5.2 LTS
 ```

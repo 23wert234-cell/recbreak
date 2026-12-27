@@ -130,6 +130,7 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | ASSET-05 | Texture cooking in three sizes | ufg-cook | ASSET-02 | 2.7 | BC7, BC5 and BC6H files load on all backends |
 | ASSET-06 | Lightmap UVs and bake script | tools/blender | ASSET-04 | 2.4, 2.5 | Seam difference below 2 % on a test room |
 | ASSET-07 | Irradiance volumes and reflection probes | tools/blender, ufg-cook | ASSET-06 | 2.5 | A white sphere matches a Cycles render within 10 % |
+| ASSET-08 | Sculta models: folder, check of all scripts in `xtask lint-assets`, Blender import script, first model `crate_small_120x120x100` | xtask, tools/blender | ASSET-04, ASSET-03 | 2.1 | The model is 1.2 × 1.2 × 1.0 m in the `.blend`, has its material name and 4 m per UV unit; a script with a lint finding fails CI |
 | REN-07 | Lightmaps, probe volumes, reflection probes, light rules | ufg_render | ASSET-07, ASSET-05 | 6.5 | Sun and lamps are never counted twice (test views) |
 | REN-08 | `WorldLite` material | ufg_render | REN-07 | 6.6 | World pass at VL 11.0 ms or less on UHD 620 |
 | REN-09 | Muzzle, explosion and flashlight lights with limits; blob shadows | ufg_render | REN-07, REN-06 | 6.5 | Limits per level hold with 16 players firing |
@@ -192,11 +193,11 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | SRV-03 | Admin commands and bans | ufg_server | SRV-01, MODE-05 | 14.2 | One test per command |
 | SRV-04 | Master server | ufg-master | SRV-02 | 14.4 | Limits and expiry tests pass |
 | SRV-05 | Registration, tokens, server list in the client | ufg_ui, ufg_server | SRV-04, UI-04 | 14.4, 14.5 | Join through the master with a token; an expired token is rejected |
-| ART-01 | Final art `depot` | assets_src | ASSET-07, MAP-02 | 12.2, 12.7, 2.8 | Cooker limits pass; collision equals layout |
-| ART-02 | Final art `tower` | assets_src | ASSET-07, MAP-02 | 12.3, 12.7, 2.8 | Same |
-| ART-03 | Final art `ward`, both lighting sets | assets_src | ASSET-07, MAP-02 | 12.4, 12.7, 2.8 | Same |
-| ART-04 | Final art `range` | assets_src | ASSET-07, MAP-06 | 12.5 | Same |
-| ART-05 | Weapons, knife, grenades | assets_src | ASSET-05, REN-05 | 2.6, 2.8, 5.1 | All sockets present; lengths ±1 cm |
+| ART-01 | Final art `depot` | assets_src | ASSET-07, ASSET-08, MAP-02 | 12.2, 12.7, 2.8 | Cooker limits pass; collision equals layout |
+| ART-02 | Final art `tower` | assets_src | ASSET-07, ASSET-08, MAP-02 | 12.3, 12.7, 2.8 | Same |
+| ART-03 | Final art `ward`, both lighting sets | assets_src | ASSET-07, ASSET-08, MAP-02 | 12.4, 12.7, 2.8 | Same |
+| ART-04 | Final art `range` | assets_src | ASSET-07, ASSET-08, MAP-06 | 12.5 | Same |
+| ART-05 | Weapons, knife, grenades | assets_src | ASSET-05, ASSET-08, REN-05 | 2.1, 2.6, 2.8, 5.1 | All sockets present; lengths ±1 cm |
 | ART-06 | Characters of both teams and survivors | assets_src | ANI-01, ASSET-05 | 7.7, 2.8 | Budgets pass |
 | QA-05 | Balance pass with stored match statistics | data | BOT-10, ART-01, ART-02 | 5.1, 9.8 | Changed values are updated in chapters 05 and 09 |
 | QA-06 | Release workflow | xtask | CORE-02, ART-04, ART-05, ART-06, ART-03, AUD-06, ANI-05, ZOM-08 | 15.5 | Archives start on clean Windows and Linux installations |

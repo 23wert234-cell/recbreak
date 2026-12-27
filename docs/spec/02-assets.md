@@ -13,7 +13,28 @@ Crates: `ufg-cook`, `xtask`, `ufg_map`. Tasks: `ASSET-*`.
 | Sound sources | Own recordings; Freesound entries marked CC0 |
 | Registry | `assets_src/CREDITS.ron`: one entry per source file with `path`, `source_url`, `author`, `license`, `blake3`. CI fails if a file in `assets_src/` has no entry. |
 | Storage | Git LFS for `*.blend *.png *.exr *.wav *.glb *.ttf`. Total size of `assets_src/` at most 8 GiB. |
-| Tool versions | Blender 5.2 LTS, headless for all exports and bakes |
+| Tool versions | Blender 5.2 LTS, headless for all exports and bakes; Sculta 0.5.1 for the models below |
+
+### Models built with Sculta
+
+Sculta is a command line modeller. Its result is imported into Blender; the cooker reads only Blender files.
+
+| Item | Decision |
+|---|---|
+| Used for | Props, doors, and the base meshes of firearms, the knife and grenades |
+| Not used for | Characters, zombies, room shells, animation, textures, light baking. These are made in Blender |
+| Command | `npx -y -p sculta-3d@0.5.1 sculta eval --strict --critique --profile visual --out <name>.glb <name>.sculta`, with Node.js 18 or newer |
+| Source file | `assets_src/sculta/<name>.sculta`, one per model, stored as plain text in Git. `<name>` is the prop name of chapter 12 or the mesh name of section 2.6 |
+| Several sizes | A prop that chapter 12 uses in more than one size has one script per size, named `<prop>_<long>x<short>x<height>` in centimetres, for example `crate_small_120x120x100` |
+| Direction | The long side of a prop is along X. The map cook turns it by 90° where chapter 12 has D larger than W |
+| Units and axes | `units("m")`. Z is up; +Y becomes −Z in the GLB, so barrels point to +Y |
+| Origin | Props: centre of the base, `pivot("base")`. Doors: hinge line at floor height. Weapons: weapon pivot (4.6) |
+| Size | One `assert size_x/size_y/size_z(...) == value` per axis with the size from chapter 05 or 12 |
+| Material | `mat("<material>")` with an ID from `materials.ron` |
+| Accepted when | Exit code 0, no line starting with `lint[`, triangles within LOD0 of section 2.8 |
+| UV0 | Script ends with `unwrap(angle=45, margin=0.01)`. Weapons keep this UV set. For props and doors the import replaces it with a cube projection of 4 m per UV unit |
+| Import | `tools/blender/import_sculta.py` writes `<name>.blend`: mesh, material name, UV0. Sockets (2.6) and `col_*` meshes are added in Blender |
+| Licence | GPL-3.0. Sculta is run only as a separate program. No crate depends on it and no release archive contains it |
 
 ## 2.2 Placeholders
 
