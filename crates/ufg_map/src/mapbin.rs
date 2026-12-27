@@ -95,6 +95,9 @@ pub fn from_layout(l: &Layout) -> MapBin {
     let portals: Vec<Portal> = l
         .doors
         .iter()
+        // 12.6: a door whose A and B are the same room stands in a free
+        // wall and creates no portal.
+        .filter(|d| d.a != d.b)
         .map(|d| Portal {
             id: d.id.clone(),
             a: d.a.clone(),
@@ -160,73 +163,47 @@ pub fn from_layout(l: &Layout) -> MapBin {
     }
 }
 
-/// Pull the mode markers out of the layout's RON marker value.
+/// Pull the mode markers out of the layout (SPEC.md 12.8).
 fn markers_from_layout(l: &Layout) -> Vec<Marker> {
-    let value = match &l.markers {
-        Some(v) => v,
-        None => return Vec::new(),
-    };
-    let ron::Value::Map(map) = value else {
-        return Vec::new();
-    };
+    let m = &l.markers;
     let mut markers = Vec::new();
-    for (key, val) in map.iter() {
-        let key = match key {
-            ron::Value::String(s) => s.as_str().to_owned(),
-            _ => continue,
-        };
-        let mut rooms = Vec::new();
-        let mut volumes = Vec::new();
-        match val {
-            ron::Value::String(s) => rooms.push(s.as_str().to_owned()),
-            ron::Value::Map(inner) => {
-                for (k, v) in inner.iter() {
-                    let k = match k {
-                        ron::Value::String(s) => s.as_str().to_owned(),
-                        _ => continue,
-                    };
-                    match k.as_str() {
-                        "room" => {
-                            if let ron::Value::String(s) = v {
-                                rooms.push(s.as_str().to_owned());
-                            }
-                        }
-                        "plant_volume" => {
-                            if let ron::Value::Seq(seq) = v
-                                && seq.len() == 4
-                            {
-                                let mut out = [0.0f64; 4];
-                                for (i, item) in seq.iter().enumerate() {
-                                    out[i] = match item {
-                                        ron::Value::Number(n) => match *n {
-                                            ron::Number::F64(f) => f.get(),
-                                            ron::Number::F32(f) => f64::from(f.get()),
-                                            ron::Number::U8(n) => f64::from(n),
-                                            ron::Number::U16(n) => f64::from(n),
-                                            ron::Number::U32(n) => f64::from(n),
-                                            ron::Number::U64(n) => n as f64,
-                                            ron::Number::I8(n) => f64::from(n),
-                                            ron::Number::I16(n) => f64::from(n),
-                                            ron::Number::I32(n) => f64::from(n),
-                                            ron::Number::I64(n) => n as f64,
-                                            _ => 0.0,
-                                        },
-                                        _ => 0.0,
-                                    };
-                                }
-                                volumes.push(out);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
+    for (key, room) in [
+        ("bomb_attack_spawn", m.bomb_attack_spawn.as_deref()),
+        ("bomb_defence_spawn", m.bomb_defence_spawn.as_deref()),
+        ("tdm_team_a", m.tdm_team_a.as_deref()),
+        ("tdm_team_b", m.tdm_team_b.as_deref()),
+        ("zombies_start", m.zombies_start.as_deref()),
+    ] {
+        if let Some(room) = room {
+            markers.push(Marker {
+                key: key.to_owned(),
+                rooms: vec![room.to_owned()],
+                volumes: Vec::new(),
+            });
         }
+    }
+    for (key, site) in [
+        ("bomb_site_a", m.bomb_site_a.as_ref()),
+        ("bomb_site_b", m.bomb_site_b.as_ref()),
+    ] {
+        if let Some(site) = site {
+            markers.push(Marker {
+                key: key.to_owned(),
+                rooms: vec![site.room.clone()],
+                volumes: vec![[
+                    site.plant_volume[0],
+                    site.plant_volume[1],
+                    site.plant_volume[2],
+                    site.plant_volume[3],
+                ]],
+            });
+        }
+    }
+    if let Some(ps) = &m.player_spawn {
         markers.push(Marker {
-            key,
-            rooms,
-            volumes,
+            key: "player_spawn".to_owned(),
+            rooms: Vec::new(),
+            volumes: vec![[ps.pos[0], ps.pos[1], ps.pos[2], ps.yaw]],
         });
     }
     markers

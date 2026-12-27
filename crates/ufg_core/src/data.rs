@@ -1915,197 +1915,12 @@ fn validate_zombies(file: &str, text: &str, z: &Zombies) -> Result<(), DataError
 
 // ---------------------------------------------------------------- map layouts
 
-#[derive(Deserialize)]
-pub struct Room {
-    pub id: String,
-    pub name: String,
-    pub x: Vec<f64>,
-    pub z: Vec<f64>,
-    pub y: Vec<f64>,
-    pub floor: String,
-    pub wall: String,
-    pub tags: Vec<String>,
-}
+pub mod layout;
 
-#[derive(Deserialize)]
-pub struct Door {
-    pub id: String,
-    pub a: String,
-    pub b: String,
-    pub axis: String,
-    pub wall: f64,
-    pub at: f64,
-    pub y: f64,
-    pub width: f64,
-    pub kind: String,
-    pub cost: Option<f64>,
-}
-
-#[derive(Deserialize)]
-pub struct Cover {
-    pub room: String,
-    pub x: f64,
-    pub z: f64,
-    pub w: f64,
-    pub d: f64,
-    pub h: f64,
-    pub prop: String,
-}
-
-#[derive(Deserialize)]
-pub struct Platform {
-    pub room: String,
-    pub kind: String,
-    pub material: String,
-    pub thickness: Option<f64>,
-    pub steps: Option<u32>,
-    pub x: Vec<f64>,
-    pub z: Vec<f64>,
-    pub y: ron::Value,
-    pub foot_z: Option<f64>,
-    pub head_z: Option<f64>,
-    pub notes: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct Stair {
-    pub room: String,
-    pub material: String,
-    pub lower_x: Vec<f64>,
-    pub lower_z: Vec<f64>,
-    pub lower_steps: u32,
-    pub landing_y: f64,
-    pub landing_z: Vec<f64>,
-    pub upper_x: Vec<f64>,
-    pub upper_z: Vec<f64>,
-    pub upper_steps: u32,
-    pub slab_y: f64,
-    pub slab_z: Vec<f64>,
-}
-
-#[derive(Deserialize)]
-pub struct Entry {
-    pub id: String,
-    pub room: String,
-    pub x: f64,
-    pub z: f64,
-    pub kind: String,
-}
-
-#[derive(Deserialize)]
-pub struct GameObject {
-    pub id: String,
-    pub room: String,
-    pub x: f64,
-    pub z: f64,
-    pub kind: String,
-    pub payload: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct Backstop {
-    pub z: f64,
-    pub material: String,
-    pub thickness: f64,
-}
-
-#[derive(Deserialize)]
-pub struct RangeSpawn {
-    pub pos: Vec<f64>,
-    pub yaw_toward: String,
-}
-
-#[derive(Deserialize)]
-pub struct WeaponRacks {
-    pub wall: String,
-    pub z: Vec<f64>,
-    pub every_weapon: bool,
-    pub infinite_spares: bool,
-}
-
-#[derive(Deserialize)]
-pub struct StaticTargets {
-    pub size: Vec<f64>,
-    pub zs: Vec<f64>,
-    pub xs: Vec<f64>,
-    pub rise_after_s: f64,
-}
-
-#[derive(Deserialize)]
-pub struct MovingTarget {
-    pub z: f64,
-    pub x_range: Vec<f64>,
-    pub speed: f64,
-}
-
-#[derive(Deserialize)]
-pub struct PenetrationWall {
-    pub z: f64,
-    pub xs: Vec<f64>,
-    pub materials: Vec<String>,
-    pub target_behind_m: f64,
-}
-
-#[derive(Deserialize)]
-pub struct GrenadePit {
-    pub x: Vec<f64>,
-    pub z: Vec<f64>,
-    pub wall_height: f64,
-    pub respawn_s: f64,
-    pub one_of_each: bool,
-}
-
-#[derive(Deserialize)]
-pub struct Tutorial {
-    pub vault_block: VaultBlock,
-}
-
-#[derive(Deserialize)]
-pub struct VaultBlock {
-    pub material: String,
-    pub size: Vec<f64>,
-    pub x: f64,
-    pub z: f64,
-}
-
-#[derive(Deserialize)]
-pub struct SurfacePanels {
-    pub thickness_mm: f64,
-    pub one_of_every: bool,
-}
-
-#[derive(Deserialize)]
-pub struct Layout {
-    pub id: String,
-    pub rooms: Vec<Room>,
-    pub doors: Vec<Door>,
-    #[serde(default)]
-    pub cover: Vec<Cover>,
-    #[serde(default)]
-    pub platforms: Vec<Platform>,
-    #[serde(default)]
-    pub stairs: Vec<Stair>,
-    #[serde(default)]
-    pub entries: Vec<Entry>,
-    #[serde(default)]
-    pub objects: Vec<GameObject>,
-    pub facade: Option<ron::Value>,
-    pub markers: Option<ron::Value>,
-    pub backstop: Option<Backstop>,
-    pub spawn: Option<RangeSpawn>,
-    pub weapon_racks: Option<WeaponRacks>,
-    pub static_targets: Option<StaticTargets>,
-    pub moving_target: Option<MovingTarget>,
-    pub penetration_wall: Option<PenetrationWall>,
-    pub grenade_pit: Option<GrenadePit>,
-    pub tutorial: Option<Tutorial>,
-    pub ramps_deg: Option<Vec<f64>>,
-    pub steps_m: Option<Vec<f64>>,
-    pub vault_blocks_m: Option<Vec<f64>>,
-    pub door_types: Option<Vec<String>>,
-    pub surface_panels: Option<SurfacePanels>,
-    pub two_storey_stair: Option<bool>,
-}
+pub use layout::{
+    Cover, Door, Entry, ExtraSolid, FacadeOpening, Flight, Hole, Layout, Markers, Object,
+    PlayerSpawn, Railing, Room, Site, Target,
+};
 
 fn validate_layout(file: &str, text: &str, l: &Layout) -> Result<(), DataError> {
     require(
@@ -2148,13 +1963,8 @@ fn validate_layout(file: &str, text: &str, l: &Layout) -> Result<(), DataError> 
             format!("id: \"{}\"", d.id),
             "door endpoint b must be a room",
         )?;
-        require(
-            file,
-            text,
-            d.a != d.b,
-            format!("id: \"{}\"", d.id),
-            "a door must connect two different rooms",
-        )?;
+        // 12.6: a door whose A and B are the same room stands in a free
+        // wall and creates no portal, so a == b is legal.
         positive(
             file,
             text,
@@ -2162,15 +1972,6 @@ fn validate_layout(file: &str, text: &str, l: &Layout) -> Result<(), DataError> 
             format!("width: {}", d.width),
             "door width must be positive",
         )?;
-        if let Some(cost) = d.cost {
-            non_negative(
-                file,
-                text,
-                cost,
-                format!("cost: {}", cost),
-                "door cost must be non-negative",
-            )?;
-        }
     }
     for c in &l.cover {
         require(
@@ -2188,35 +1989,40 @@ fn validate_layout(file: &str, text: &str, l: &Layout) -> Result<(), DataError> 
             "cover dimensions must be positive",
         )?;
     }
-    for p in &l.platforms {
-        require(
-            file,
-            text,
-            ids.contains(&p.room.as_str()),
-            format!("room: \"{}\"", p.room),
-            "platform must sit in a room",
-        )?;
-    }
-    for s in &l.stairs {
-        require(
-            file,
-            text,
-            ids.contains(&s.room.as_str()),
-            format!("room: \"{}\"", s.room),
-            "stair must sit in a room",
-        )?;
-    }
-    for e in l
-        .entries
+    let room_refs: Vec<&str> = l
+        .flights
         .iter()
-        .map(|e| &e.room)
-        .chain(l.objects.iter().map(|o| &o.room))
-    {
+        .map(|f| f.room.as_str())
+        .chain(l.platforms.iter().map(|p| p.room.as_str()))
+        .chain(
+            l.holes
+                .iter()
+                .flat_map(|h| [h.room.as_str(), h.below.as_str()]),
+        )
+        .chain(l.railings.iter().map(|r| r.room.as_str()))
+        .chain(l.openings.iter().map(|o| o.room.as_str()))
+        .chain(l.entries.iter().map(|e| e.room.as_str()))
+        .chain(l.objects.iter().map(|o| o.room.as_str()))
+        .chain(
+            [
+                l.markers.bomb_attack_spawn.as_deref(),
+                l.markers.bomb_defence_spawn.as_deref(),
+                l.markers.tdm_team_a.as_deref(),
+                l.markers.tdm_team_b.as_deref(),
+                l.markers.zombies_start.as_deref(),
+            ]
+            .into_iter()
+            .flatten(),
+        )
+        .chain(l.markers.bomb_site_a.iter().map(|s| s.room.as_str()))
+        .chain(l.markers.bomb_site_b.iter().map(|s| s.room.as_str()))
+        .collect();
+    for room_ref in &room_refs {
         require(
             file,
             text,
-            ids.contains(&e.as_str()),
-            format!("\"{}\"", e),
+            ids.contains(room_ref),
+            format!("\"{}\"", room_ref),
             "reference must name a room",
         )?;
     }
@@ -2259,7 +2065,7 @@ pub enum Section {
     Sounds(Sounds),
     Bots(Bots),
     Modes(Modes),
-    Zombies(Zombies),
+    Zombies(Box<Zombies>),
     Layout(Layout),
 }
 
@@ -2335,7 +2141,7 @@ pub fn parse_file(name: &str, text: &str) -> Result<Section, DataError> {
         "zombies.ron" => {
             let v: Zombies = parse(name, text)?;
             validate_zombies(name, text, &v)?;
-            Ok(Section::Zombies(v))
+            Ok(Section::Zombies(Box::new(v)))
         }
         "depot" | "tower" | "ward" | "range" | "testbox" => {
             let v: Layout = parse(name, text)?;
@@ -2410,7 +2216,7 @@ pub fn load_all() -> Result<AllData, DataError> {
         _ => unreachable!("wrong section"),
     };
     let zombies = match parse_file("zombies.ron", ZOMBIES_RON)? {
-        Section::Zombies(v) => v,
+        Section::Zombies(v) => *v,
         _ => unreachable!("wrong section"),
     };
     let map_files = [

@@ -1,15 +1,16 @@
-//! `xtask greybox` — greybox geometry built from a layout file (SPEC.md 2.2,
-//! 12). Floors, walls with door holes, slabs, stairs, platforms and cover
-//! boxes, each tagged with the surface material it belongs to; the renderer
-//! maps every surface id to the 1 m checker placeholder texture (2.2).
+//! `xtask greybox` — greybox geometry built from a layout file (SPEC.md 12,
+//! 12.8). Floors, walls with door and facade openings, door leaves, flights,
+//! platforms, railings, extra solids and cover boxes, each tagged with the
+//! surface material it belongs to; the renderer maps every surface id to the
+//! 1 m checker placeholder texture (2.2).
 //!
-//! The layout file is the single source for rooms, doors and cover (12.1), so
+//! The layout file is the single source for every list of chapter 12, so
 //! this module parses `data/maps/<id>.layout.ron` directly, the same way
 //! `placeholders` parses the other data files.
 //!
 //! `walkable` proves a map can be walked through: it flood-fills the floor
-//! surface grid from the spawn rooms across door openings and stair steps and
-//! requires every room to contain a reached cell.
+//! surface grid from the spawn rooms across door openings and flight steps
+//! and requires every room to contain a reached cell.
 #![forbid(unsafe_code)]
 
 use std::collections::HashSet;
@@ -19,6 +20,7 @@ use serde::Deserialize;
 const SLAB_M: f64 = 0.40;
 const INTERIOR_WALL_M: f64 = 0.20;
 const EXTERIOR_WALL_M: f64 = 0.30;
+const RAILING_M: f64 = 1.10;
 const GRID_M: f64 = 0.25;
 const MAX_STEP_UP_M: f64 = 0.25;
 const MAX_STEP_DOWN_M: f64 = 0.50;
@@ -28,33 +30,38 @@ const MAX_STEP_DOWN_M: f64 = 0.50;
 #[derive(Deserialize)]
 struct Layout {
     id: String,
+    #[serde(default)]
     rooms: Vec<Room>,
+    #[serde(default)]
     doors: Vec<Door>,
     #[serde(default)]
-    cover: Vec<Cover>,
+    flights: Vec<Flight>,
     #[serde(default)]
     platforms: Vec<Platform>,
     #[serde(default)]
-    stairs: Vec<Stair>,
-    ramps_deg: Option<Vec<f64>>,
-    steps_m: Option<Vec<f64>>,
-    vault_blocks_m: Option<Vec<f64>>,
-    door_types: Option<Vec<String>>,
-    surface_panels: Option<Panels>,
-    two_storey_stair: Option<bool>,
-    spawn: Option<Spawn>,
+    holes: Vec<Hole>,
+    #[serde(default)]
+    railings: Vec<Railing>,
+    #[serde(default)]
+    openings: Vec<FacadeOpening>,
+    #[serde(default)]
+    cover: Vec<Cover>,
+    #[serde(default)]
+    solids: Vec<ExtraSolid>,
+    #[serde(default)]
+    markers: Markers,
 }
 
 #[derive(Deserialize)]
 struct Room {
     id: String,
-    #[serde(default)]
-    tags: Vec<String>,
-    x: Vec<f64>,
-    z: Vec<f64>,
-    y: Vec<f64>,
+    x: [f64; 2],
+    z: [f64; 2],
+    y: [f64; 2],
     floor: String,
     wall: String,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +78,53 @@ struct Door {
 }
 
 #[derive(Deserialize)]
+struct Flight {
+    room: String,
+    x: [f64; 2],
+    z: [f64; 2],
+    y: [f64; 2],
+    steps: u32,
+    rises: String,
+    surface: String,
+}
+
+#[derive(Deserialize)]
+struct Platform {
+    room: String,
+    x: [f64; 2],
+    z: [f64; 2],
+    top: f64,
+    thickness: f64,
+    surface: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Hole {
+    room: String,
+    x: [f64; 2],
+    z: [f64; 2],
+}
+
+#[derive(Deserialize)]
+struct Railing {
+    room: String,
+    x: [f64; 2],
+    z: [f64; 2],
+    y: f64,
+    surface: String,
+}
+
+#[derive(Deserialize)]
+struct FacadeOpening {
+    room: String,
+    side: String,
+    at: Vec<f64>,
+    width: f64,
+    y: [f64; 2],
+}
+
+#[derive(Deserialize)]
 struct Cover {
     room: String,
     x: f64,
@@ -83,49 +137,23 @@ struct Cover {
 }
 
 #[derive(Deserialize)]
-struct Platform {
-    room: String,
-    kind: String,
-    material: String,
-    thickness: Option<f64>,
-    steps: Option<u32>,
-    x: Vec<f64>,
-    z: Vec<f64>,
-    y: ron::Value,
-    foot_z: Option<f64>,
-    head_z: Option<f64>,
-}
-
-#[derive(Deserialize)]
-struct Stair {
-    room: String,
-    #[allow(dead_code)]
-    material: String,
-    lower_x: Vec<f64>,
-    lower_z: Vec<f64>,
-    lower_steps: u32,
-    landing_y: f64,
-    landing_z: Vec<f64>,
-    upper_x: Vec<f64>,
-    upper_z: Vec<f64>,
-    upper_steps: u32,
-    slab_y: f64,
-    slab_z: Vec<f64>,
-}
-
-#[derive(Deserialize)]
-struct Panels {
-    thickness_mm: f64,
-}
-
-#[derive(Deserialize)]
-struct Spawn {
-    pos: Vec<f64>,
-}
-
-#[derive(Deserialize)]
-struct SurfaceEntry {
+struct ExtraSolid {
     id: String,
+    x: [f64; 2],
+    z: [f64; 2],
+    y: [f64; 2],
+    surface: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Markers {
+    player_spawn: Option<PlayerSpawn>,
+}
+
+#[derive(Deserialize)]
+struct PlayerSpawn {
+    pos: [f64; 3],
 }
 
 // ---------------------------------------------------------------- output type
@@ -159,32 +187,6 @@ fn contains(b: &Box, p: [f64; 3]) -> bool {
         && p[2] < b.hi[2]
 }
 
-fn num(v: &ron::Value) -> f64 {
-    match v {
-        ron::Value::Number(n) => match n {
-            ron::Number::I8(v) => *v as f64,
-            ron::Number::I16(v) => *v as f64,
-            ron::Number::I32(v) => *v as f64,
-            ron::Number::I64(v) => *v as f64,
-            ron::Number::U8(v) => *v as f64,
-            ron::Number::U16(v) => *v as f64,
-            ron::Number::U32(v) => *v as f64,
-            ron::Number::U64(v) => *v as f64,
-            ron::Number::F32(v) => f64::from(v.0),
-            ron::Number::F64(v) => v.0,
-            _ => 0.0,
-        },
-        _ => 0.0,
-    }
-}
-
-fn pair(v: &ron::Value) -> [f64; 2] {
-    match v {
-        ron::Value::Seq(a) if a.len() == 2 => [num(&a[0]), num(&a[1])],
-        _ => [0.0, 0.0],
-    }
-}
-
 // ---------------------------------------------------------------- build
 
 /// Build the greybox for map `id` from `<root>/data/maps/<id>.layout.ron`.
@@ -196,8 +198,7 @@ pub fn build(id: &str) -> Result<Vec<Box>, String> {
 pub fn build_at(root: &std::path::Path, id: &str) -> Result<Vec<Box>, String> {
     let path = root.join(format!("data/maps/{id}.layout.ron"));
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut layout: Layout =
-        ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let layout: Layout = ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     if layout.id != id {
         return Err(format!(
             "{}: id is {:?}, expected {id:?}",
@@ -206,7 +207,7 @@ pub fn build_at(root: &std::path::Path, id: &str) -> Result<Vec<Box>, String> {
         ));
     }
     let mut boxes = Vec::new();
-    build_map(&mut layout, &mut boxes, root);
+    build_map(&layout, &mut boxes);
     Ok(boxes)
 }
 
@@ -219,9 +220,9 @@ fn push(name: &str, material: &str, lo: [f64; 3], hi: [f64; 3], out: &mut Vec<Bo
     });
 }
 
-/// Wall segments along one side of a room with door openings cut out (12.1:
-/// interior walls 0.20 m centred on the boundary, exterior 0.30 m outside the
-/// room box, door holes of the door width and height).
+/// Wall segments along one side of a room with openings cut out (12.1:
+/// interior walls 0.20 m centred on the boundary, exterior 0.30 m outside
+/// the room box, openings of their own width and height).
 #[allow(clippy::too_many_arguments)]
 fn wall(
     name: &str,
@@ -325,47 +326,68 @@ fn neighbour<'a>(
     })
 }
 
-fn build_map(layout: &mut Layout, out: &mut Vec<Box>, root: &std::path::Path) {
-    // testbox (12.6): one generated door of each type in the east wall, so the
-    // generic wall pass cuts the holes and the leaf pass builds the leaf.
-    if layout.id == "testbox"
-        && let Some(types) = layout.door_types.clone()
-    {
-        let room = &layout.rooms[0];
-        for (i, kind) in types.iter().enumerate() {
-            layout.doors.push(Door {
-                id: format!("gen_{kind}"),
-                a: room.id.clone(),
-                b: room.id.clone(),
-                axis: "x".to_string(),
-                wall: room.x[1],
-                at: 10.0 + 10.0 * i as f64,
-                y: room.y[0],
-                width: 1.2,
-                kind: kind.clone(),
-            });
+/// Split `pieces` by removing `hole` from every rectangle it overlaps: the
+/// remaining fragments around the hole (left, right, front, back).
+fn cut(pieces: &mut Vec<([f64; 2], [f64; 2])>, hole: ([f64; 2], [f64; 2])) {
+    let (h0, h1) = hole;
+    let mut next = Vec::new();
+    for (x, z) in pieces.drain(..) {
+        let overlap = x[0].max(h0[0]) < x[1].min(h1[0]) && z[0].max(h0[1]) < z[1].min(h1[1]);
+        if !overlap {
+            next.push((x, z));
+            continue;
+        }
+        if x[0] < h0[0] {
+            next.push(([x[0], h0[0]], z));
+        }
+        if h1[0] < x[1] {
+            next.push(([h1[0], x[1]], z));
+        }
+        if z[0] < h0[1] {
+            next.push((x, [z[0], h0[1]]));
+        }
+        if h1[1] < z[1] {
+            next.push((x, [h1[1], z[1]]));
+        }
+    }
+    pieces.append(&mut next);
+}
+
+fn build_map(layout: &Layout, out: &mut Vec<Box>) {
+    // Floor slabs: top at the room floor, SLAB_M thick below (12.1), with
+    // every hole of this room cut out of the slab.
+    for room in &layout.rooms {
+        let mut pieces: Vec<([f64; 2], [f64; 2])> = vec![(room.x, room.z)];
+        for hole in layout.holes.iter().filter(|h| h.room == room.id) {
+            cut(
+                &mut pieces,
+                (
+                    [hole.x[0].max(room.x[0]), hole.x[1].min(room.x[1])],
+                    [hole.z[0].max(room.z[0]), hole.z[1].min(room.z[1])],
+                ),
+            );
+        }
+        for (x, z) in pieces {
+            if x[1] - x[0] > 1e-6 && z[1] - z[0] > 1e-6 {
+                push(
+                    &format!("floor_{}_{}", room.id, x[0]),
+                    &room.floor,
+                    [x[0], room.y[0] - SLAB_M, z[0]],
+                    [x[1], room.y[0], z[1]],
+                    out,
+                );
+            }
         }
     }
 
-    // Floor slabs: top at the room floor, SLAB_M thick below (12.1).
-    for room in &layout.rooms {
-        push(
-            &format!("floor_{}", room.id),
-            &room.floor,
-            [room.x[0], room.y[0] - SLAB_M, room.z[0]],
-            [room.x[1], room.y[0], room.z[1]],
-            out,
-        );
-    }
-
-    // Walls with door holes.
+    // Walls with door holes and facade openings.
     for room in &layout.rooms {
         for side in 0..4 {
-            let (axis, coord, dir, span) = match side {
-                0 => ('x', room.x[0], -1.0, [room.z[0], room.z[1]]),
-                1 => ('x', room.x[1], 1.0, [room.z[0], room.z[1]]),
-                2 => ('z', room.z[0], -1.0, [room.x[0], room.x[1]]),
-                _ => ('z', room.z[1], 1.0, [room.x[0], room.x[1]]),
+            let (axis, coord, dir, span, side_name) = match side {
+                0 => ('x', room.x[0], -1.0, [room.z[0], room.z[1]], "west"),
+                1 => ('x', room.x[1], 1.0, [room.z[0], room.z[1]], "east"),
+                2 => ('z', room.z[0], -1.0, [room.x[0], room.x[1]], "north"),
+                _ => ('z', room.z[1], 1.0, [room.x[0], room.x[1]], "south"),
             };
             let neighbour = neighbour(layout, axis, coord, dir, &room.id);
             let (s0, s1) = match neighbour {
@@ -386,7 +408,7 @@ fn build_map(layout: &mut Layout, out: &mut Vec<Box>, root: &std::path::Path) {
                 None if dir < 0.0 => [coord - EXTERIOR_WALL_M, coord],
                 None => [coord, coord + EXTERIOR_WALL_M],
             };
-            let openings: Vec<(f64, f64, f64, f64)> = layout
+            let mut openings: Vec<(f64, f64, f64, f64)> = layout
                 .doors
                 .iter()
                 .filter(|d| {
@@ -402,6 +424,20 @@ fn build_map(layout: &mut Layout, out: &mut Vec<Box>, root: &std::path::Path) {
                     (d.at - d.width / 2.0, d.at + d.width / 2.0, d.y, d.y + h)
                 })
                 .collect();
+            for opening in layout
+                .openings
+                .iter()
+                .filter(|o| o.room == room.id && o.side == side_name)
+            {
+                for &centre in &opening.at {
+                    openings.push((
+                        centre - opening.width / 2.0,
+                        centre + opening.width / 2.0,
+                        opening.y[0],
+                        opening.y[1],
+                    ));
+                }
+            }
             wall(
                 &format!("wall_{}_{}", room.id, side),
                 &room.wall,
@@ -437,12 +473,79 @@ fn build_map(layout: &mut Layout, out: &mut Vec<Box>, root: &std::path::Path) {
         }
     }
 
-    for stair in &layout.stairs {
-        build_stair(stair, out);
+    // Flights: solid step boxes rising from the room floor to `y[1]`. The
+    // high end of the flight sits on the side named by `rises`; the low end
+    // is at the opposite end (12.8).
+    for (i, flight) in layout.flights.iter().enumerate() {
+        let n = flight.steps as i64;
+        let rise = (flight.y[1] - flight.y[0]) / n as f64;
+        let run = (flight.z[1] - flight.z[0]) / n as f64;
+        // True when the high end is at z[1] (`rises` south). The low end is
+        // at the opposite end and step 0 sits against it.
+        let high_at_z1 = flight.rises == "south";
+        for s in 0..n {
+            let from = if high_at_z1 {
+                flight.z[0] + run * s as f64
+            } else {
+                flight.z[1] - run * (s as f64 + 1.0)
+            };
+            let to = from + run;
+            push(
+                &format!("flight_{}_{}_step{s}", flight.room, i),
+                &flight.surface,
+                [flight.x[0], flight.y[0], from.min(to)],
+                [
+                    flight.x[1],
+                    flight.y[0] + rise * (s + 1) as f64,
+                    from.max(to),
+                ],
+                out,
+            );
+        }
     }
+
+    // Platforms: a slab from `top - thickness` to `top` (12.8).
     for platform in &layout.platforms {
-        build_platform(platform, out);
+        push(
+            &format!(
+                "platform_{}_{}",
+                platform.room,
+                platform.name.to_lowercase().replace(" ", "_")
+            ),
+            &platform.surface,
+            [
+                platform.x[0],
+                platform.top - platform.thickness,
+                platform.z[0],
+            ],
+            [platform.x[1], platform.top, platform.z[1]],
+            out,
+        );
     }
+
+    // Railings: RAILING_M tall above their y (12.8).
+    for (i, railing) in layout.railings.iter().enumerate() {
+        push(
+            &format!("railing_{}_{}", railing.room, i),
+            &railing.surface,
+            [railing.x[0], railing.y, railing.z[0]],
+            [railing.x[1], railing.y + RAILING_M, railing.z[1]],
+            out,
+        );
+    }
+
+    // Extra solids: one box per entry, named by its id (12.8).
+    for solid in &layout.solids {
+        push(
+            &solid.id,
+            &solid.surface,
+            [solid.x[0], solid.y[0], solid.z[0]],
+            [solid.x[1], solid.y[1], solid.z[1]],
+            out,
+        );
+    }
+
+    // Cover props (12.8, props table in the spec).
     for cover in &layout.cover {
         let room = layout.rooms.iter().find(|r| r.id == cover.room);
         if let Some(room) = room {
@@ -459,215 +562,12 @@ fn build_map(layout: &mut Layout, out: &mut Vec<Box>, root: &std::path::Path) {
             );
         }
     }
-
-    if layout.id == "testbox" {
-        build_testbox_extras(layout, out, root);
-    }
-}
-
-fn build_stair(stair: &Stair, out: &mut Vec<Box>) {
-    // Lower flight: room floor up to landing_y across lower_z.
-    flight(
-        &format!("stair_{}_lower", stair.room),
-        &stair.material,
-        &stair.lower_x,
-        &stair.lower_z,
-        stair.lower_steps,
-        0.0,
-        stair.landing_y,
-        out,
-    );
-    // Landing between the flights.
-    let lx0 = stair.lower_x[0].min(stair.upper_x[0]);
-    let lx1 = stair.lower_x[1].max(stair.upper_x[1]);
-    push(
-        &format!("stair_{}_landing", stair.room),
-        &stair.material,
-        [lx0, stair.landing_y - 0.2, stair.landing_z[0]],
-        [lx1, stair.landing_y, stair.landing_z[1]],
-        out,
-    );
-    // Upper flight: landing up to slab_y across upper_z, ascending from the
-    // landing side towards the slab (the slab may sit on either end).
-    let upper_z: [f64; 2] = if stair.slab_z[1] <= stair.upper_z[0] + 1e-9 {
-        [stair.upper_z[1], stair.upper_z[0]]
-    } else {
-        [stair.upper_z[0], stair.upper_z[1]]
-    };
-    flight(
-        &format!("stair_{}_upper", stair.room),
-        &stair.material,
-        &stair.upper_x,
-        &upper_z,
-        stair.upper_steps,
-        stair.landing_y,
-        stair.slab_y,
-        out,
-    );
-    // Slab at slab_y over slab_z.
-    push(
-        &format!("stair_{}_slab", stair.room),
-        &stair.material,
-        [stair.upper_x[0], stair.slab_y - SLAB_M, stair.slab_z[0]],
-        [stair.upper_x[1], stair.slab_y, stair.slab_z[1]],
-        out,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn flight(
-    name: &str,
-    material: &str,
-    x: &[f64],
-    z: &[f64],
-    steps: u32,
-    y0: f64,
-    y1: f64,
-    out: &mut Vec<Box>,
-) {
-    let n = steps as i64;
-    let rise = (y1 - y0) / n as f64;
-    let run = (z[1] - z[0]) / n as f64;
-    for i in 0..n {
-        let z0 = z[0] + run * i as f64;
-        let z1 = z0 + run;
-        push(
-            &format!("{name}_step{i}"),
-            material,
-            [x[0], y0, z0.min(z1)],
-            [x[1], y0 + rise * (i + 1) as f64, z0.max(z1)],
-            out,
-        );
-    }
-}
-
-fn build_platform(platform: &Platform, out: &mut Vec<Box>) {
-    match platform.kind.as_str() {
-        "gantry" => {
-            let t = platform.thickness.unwrap_or(0.05);
-            let y = num(&platform.y);
-            push(
-                &format!("platform_{}_gantry", platform.room),
-                &platform.material,
-                [platform.x[0], y - t, platform.z[0]],
-                [platform.x[1], y, platform.z[1]],
-                out,
-            );
-        }
-        "stair" => {
-            let y = pair(&platform.y);
-            let steps = platform.steps.unwrap_or(1);
-            let foot = platform.foot_z.unwrap_or(platform.z[1]);
-            let head = platform.head_z.unwrap_or(platform.z[0]);
-            let name = format!("platform_{}_stair", platform.room);
-            let n = steps as i64;
-            let rise = (y[1] - y[0]) / n as f64;
-            let run = (head - foot) / n as f64;
-            for i in 0..n {
-                let z0 = foot + run * i as f64;
-                let z1 = z0 + run;
-                push(
-                    &format!("{name}_step{i}"),
-                    &platform.material,
-                    [platform.x[0], y[0], z0.min(z1)],
-                    [platform.x[1], y[0] + rise * (i + 1) as f64, z0.max(z1)],
-                    out,
-                );
-            }
-        }
-        other => push(
-            &format!("platform_{}_{}", platform.room, other),
-            &platform.material,
-            [platform.x[0], 0.0, platform.z[0]],
-            [platform.x[1], 0.0, platform.z[1]],
-            out,
-        ),
-    }
-}
-
-/// testbox (12.6) is generated entirely by greybox: ramps of the spec angles,
-/// steps, vault blocks, one door of each type, one wall panel of every surface
-/// at 100 mm and a 2-storey stair.
-fn build_testbox_extras(layout: &Layout, out: &mut Vec<Box>, root: &std::path::Path) {
-    let room = &layout.rooms[0];
-    if let Some(angles) = &layout.ramps_deg {
-        for (i, deg) in angles.iter().enumerate() {
-            let run = 4.0;
-            let rise = run * deg.to_radians().tan();
-            let n = ((rise / 0.2).ceil() as i64).max(1);
-            let x0 = 2.0 + 6.0 * i as f64;
-            for s in 0..n {
-                let zz = 34.0 - run * s as f64 / n as f64;
-                push(
-                    &format!("ramp_{deg:?}_step{s}"),
-                    &room.floor,
-                    [x0, room.y[0], zz - run / n as f64],
-                    [x0 + 2.0, room.y[0] + rise * (s + 1) as f64 / n as f64, zz],
-                    out,
-                );
-            }
-        }
-    }
-    if let Some(heights) = &layout.steps_m {
-        for (i, h) in heights.iter().enumerate() {
-            push(
-                &format!("step_{h:?}"),
-                &room.floor,
-                [2.0 + 3.0 * i as f64, room.y[0], 10.0],
-                [3.0 + 3.0 * i as f64, room.y[0] + h, 11.5],
-                out,
-            );
-        }
-    }
-    if let Some(heights) = &layout.vault_blocks_m {
-        for (i, h) in heights.iter().enumerate() {
-            push(
-                &format!("vault_block_{h:?}"),
-                "prop",
-                [26.0 + 2.5 * i as f64, room.y[0], 2.0],
-                [27.0 + 2.5 * i as f64, room.y[0] + h, 3.0],
-                out,
-            );
-        }
-    }
-    // One door of each type is built by the generic door pass (see build_map);
-    // here only the remaining testbox furniture.
-    // One wall panel of every surface material at the panel thickness (12.6).
-    if let Some(panels) = &layout.surface_panels {
-        let t = panels.thickness_mm / 1000.0;
-        if let Ok(text) = std::fs::read_to_string(root.join("data/surfaces.ron"))
-            && let Ok(surfaces) = ron::from_str::<Vec<SurfaceEntry>>(&text)
-        {
-            for (i, s) in surfaces.iter().enumerate() {
-                let z0 = 2.0 + 2.5 * i as f64;
-                push(
-                    &format!("panel_{}", s.id),
-                    &s.id,
-                    [room.x[0], room.y[0], z0],
-                    [room.x[0] + t, room.y[0] + 2.0, z0 + 2.0],
-                    out,
-                );
-            }
-        }
-    }
-    if layout.two_storey_stair == Some(true) {
-        flight(
-            "two_storey_stair",
-            &room.floor,
-            &[36.0, 38.0],
-            &[30.0, 36.0],
-            16,
-            room.y[0],
-            3.0,
-            out,
-        );
-    }
 }
 
 // ---------------------------------------------------------------- walkable
 
 /// Prove map `id` can be walked through: flood-fill the floor surface grid
-/// from the spawn rooms through door openings and stair steps; every room
+/// from the spawn rooms through door openings and flight steps; every room
 /// must contain a reached cell and every door must be clear (12: "All maps
 /// can be walked through").
 pub fn walkable(id: &str) -> Result<(), Vec<String>> {
@@ -683,10 +583,13 @@ pub fn walkable_at(root: &std::path::Path, id: &str) -> Result<(), Vec<String>> 
 
     // Door leaves are walkable (you open the door and walk through), so they
     // do not block cells or midpoints; walls and everything else do.
+    // Flight step boxes are what the walker stands on: they never block
+    // cells or midpoints (the cell above a step top can fall inside the next
+    // step's solid box because of grid quantisation).
     let is_solid = |p: [f64; 3]| {
         boxes
             .iter()
-            .filter(|b| !b.name.starts_with("door_"))
+            .filter(|b| !b.name.starts_with("door_") && !b.name.starts_with("flight_"))
             .any(|b| contains(b, p))
     };
     let in_room = |p: [f64; 3]| -> Option<&Room> {
@@ -728,7 +631,7 @@ pub fn walkable_at(root: &std::path::Path, id: &str) -> Result<(), Vec<String>> 
             || b.name.starts_with("platform_")
             || b.name.starts_with("ramp_")
             || b.name.starts_with("step_")
-            || b.name.starts_with("vault_block_")
+            || b.name.starts_with("vault_")
     };
     let mut cells: HashSet<[i32; 3]> = HashSet::new();
     for b in &boxes {
@@ -746,9 +649,17 @@ pub fn walkable_at(root: &std::path::Path, id: &str) -> Result<(), Vec<String>> 
             }
         }
     }
+    // A flight passes through the slab level between two rooms, where no
+    // room box covers the cell; keep cells on a flight footprint.
+    let on_flight = |p: [f64; 3]| {
+        layout
+            .flights
+            .iter()
+            .any(|f| f.x[0] <= p[0] && p[0] <= f.x[1] && f.z[0] <= p[2] && p[2] <= f.z[1])
+    };
     cells.retain(|c| {
         let p = point_of(*c);
-        in_room(p).is_some() && !is_solid(p)
+        (in_room(p).is_some() || on_flight(p)) && !is_solid(p)
     });
 
     // Door openings are walkable: seed a cell at each door centre so BFS can
@@ -766,8 +677,8 @@ pub fn walkable_at(root: &std::path::Path, id: &str) -> Result<(), Vec<String>> 
         }
     }
 
-    // Start cells: spawn rooms (spawn_a/spawn_b/start tags), the spawn field,
-    // else the first room.
+    // Start cells: spawn rooms (spawn_a/spawn_b/start tags) and the
+    // player_spawn marker, else the first room.
     let start_ids: Vec<String> = {
         let tagged: Vec<String> = layout
             .rooms
@@ -793,14 +704,14 @@ pub fn walkable_at(root: &std::path::Path, id: &str) -> Result<(), Vec<String>> 
             queue.push(*c);
         }
     }
-    if let Some(spawn) = &layout.spawn {
-        let c = cell_of([spawn.pos[0], spawn.pos[1], spawn.pos[2]]);
+    if let Some(spawn) = &layout.markers.player_spawn {
+        let c = cell_of(spawn.pos);
         if cells.contains(&c) && seen.insert(c) {
             queue.push(c);
         }
     }
 
-    // Flood fill: horizontal steps across door openings, up stair steps
+    // Flood fill: horizontal steps across door openings, up flight steps
     // (MAX_STEP_UP_M) and down (MAX_STEP_DOWN_M). Same-level moves must not
     // pass through a wall (checked at the midpoint).
     while let Some(c) = queue.pop() {

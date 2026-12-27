@@ -1,10 +1,28 @@
 //! Every value copied from the spec tables in `docs/spec/12-maps.md` is
 //! compared against the layout files, cell by cell (AGENTS.md rule).
+//! Every one of the twelve 12.8 lists of every map is checked: the lists
+//! with a spec table cell by cell, the lists without one must be empty.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ufg_core::data;
 
 const SPEC: &str = include_str!("../../../docs/spec/12-maps.md");
+
+/// The twelve layout lists of SPEC.md 12.8.
+const LISTS: [&str; 12] = [
+    "rooms",
+    "doors",
+    "flights",
+    "platforms",
+    "holes",
+    "railings",
+    "openings",
+    "cover",
+    "solids",
+    "entries",
+    "objects",
+    "targets",
+];
 
 /// Rows of one `<!-- table:name -->` markdown table, header and separator
 /// removed, cells trimmed.
@@ -66,7 +84,9 @@ fn layout(map: &str) -> data::Layout {
         match map {
             "depot" => data::DEPOT_RON,
             "tower" => data::TOWER_RON,
-            _ => data::WARD_RON,
+            "ward" => data::WARD_RON,
+            "range" => data::RANGE_RON,
+            _ => data::TESTBOX_RON,
         },
     ) {
         Ok(data::Section::Layout(l)) => l,
@@ -78,11 +98,28 @@ fn layout(map: &str) -> data::Layout {
     }
 }
 
-fn check_rooms(map: &str) {
-    let layout = layout(map);
+/// Length of every 12.8 list of one layout.
+fn lengths(l: &data::Layout) -> [usize; 12] {
+    [
+        l.rooms.len(),
+        l.doors.len(),
+        l.flights.len(),
+        l.platforms.len(),
+        l.holes.len(),
+        l.railings.len(),
+        l.openings.len(),
+        l.cover.len(),
+        l.solids.len(),
+        l.entries.len(),
+        l.objects.len(),
+        l.targets.len(),
+    ]
+}
+
+fn check_rooms(map: &str, l: &data::Layout) {
     let rows = table(&format!("{map}.rooms"));
-    assert_eq!(rows.len(), layout.rooms.len(), "{map}.rooms row count");
-    for (row, room) in rows.iter().zip(&layout.rooms) {
+    assert_eq!(rows.len(), l.rooms.len(), "{map}.rooms row count");
+    for (row, room) in rows.iter().zip(&l.rooms) {
         let c = |i: usize| row[i].as_str();
         assert_eq!(c(0), room.id, "{map}.rooms row {}", c(0));
         assert_eq!(c(1), room.name, "{map}.rooms {} name", room.id);
@@ -95,11 +132,10 @@ fn check_rooms(map: &str) {
     }
 }
 
-fn check_doors(map: &str) {
-    let layout = layout(map);
+fn check_doors(map: &str, l: &data::Layout) {
     let rows = table(&format!("{map}.doors"));
-    assert_eq!(rows.len(), layout.doors.len(), "{map}.doors row count");
-    for (row, door) in rows.iter().zip(&layout.doors) {
+    assert_eq!(rows.len(), l.doors.len(), "{map}.doors row count");
+    for (row, door) in rows.iter().zip(&l.doors) {
         let c = |i: usize| row[i].as_str();
         assert_eq!(c(0), door.id, "{map}.doors row {}", c(0));
         assert_eq!(c(1), door.a, "{map}.doors {} a", door.id);
@@ -112,19 +148,90 @@ fn check_doors(map: &str) {
         assert_eq!(num(c(5)), door.y, "{map}.doors {} y", door.id);
         assert_eq!(num(c(6)), door.width, "{map}.doors {} width", door.id);
         assert_eq!(c(7), door.kind, "{map}.doors {} type", door.id);
-        if row.len() > 8 {
-            assert_eq!(Some(num(c(8))), door.cost, "{map}.doors {} cost", door.id);
-        } else {
-            assert_eq!(door.cost, None, "{map}.doors {} cost", door.id);
-        }
+        // The Cost column exists on ward only; every other table implies 0.
+        let cost = if row.len() > 8 { num(c(8)) } else { 0.0 };
+        assert_eq!(f64::from(door.cost), cost, "{map}.doors {} cost", door.id);
     }
 }
 
-fn check_cover(map: &str) {
-    let layout = layout(map);
+fn check_flights(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.flights"));
+    assert_eq!(rows.len(), l.flights.len(), "{map}.flights row count");
+    for (row, f) in rows.iter().zip(&l.flights) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), f.room, "{map}.flights room {}", c(0));
+        assert_eq!(range(c(1)), f.x, "{map}.flights {} x", f.room);
+        assert_eq!(range(c(2)), f.z, "{map}.flights {} z", f.room);
+        assert_eq!(range(c(3)), f.y, "{map}.flights {} y", f.room);
+        assert_eq!(num(c(4)) as u32, f.steps, "{map}.flights {} steps", f.room);
+        assert_eq!(c(5), f.rises, "{map}.flights {} rises", f.room);
+        assert_eq!(c(6), f.surface, "{map}.flights {} surface", f.room);
+    }
+}
+
+fn check_platforms(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.platforms"));
+    assert_eq!(rows.len(), l.platforms.len(), "{map}.platforms row count");
+    for (row, p) in rows.iter().zip(&l.platforms) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), p.room, "{map}.platforms room {}", c(0));
+        assert_eq!(range(c(1)), p.x, "{map}.platforms {} x", p.name);
+        assert_eq!(range(c(2)), p.z, "{map}.platforms {} z", p.name);
+        assert_eq!(num(c(3)), p.top, "{map}.platforms {} top", p.name);
+        assert_eq!(
+            num(c(4)),
+            p.thickness,
+            "{map}.platforms {} thickness",
+            p.name
+        );
+        assert_eq!(c(5), p.surface, "{map}.platforms {} surface", p.name);
+        assert_eq!(c(6), p.name, "{map}.platforms row {}", c(6));
+    }
+}
+
+fn check_holes(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.holes"));
+    assert_eq!(rows.len(), l.holes.len(), "{map}.holes row count");
+    for (row, h) in rows.iter().zip(&l.holes) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), h.room, "{map}.holes room {}", c(0));
+        assert_eq!(c(1), h.below, "{map}.holes {} below", h.room);
+        assert_eq!(range(c(2)), h.x, "{map}.holes {} x", h.room);
+        assert_eq!(range(c(3)), h.z, "{map}.holes {} z", h.room);
+    }
+}
+
+fn check_railings(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.railings"));
+    assert_eq!(rows.len(), l.railings.len(), "{map}.railings row count");
+    for (row, r) in rows.iter().zip(&l.railings) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), r.room, "{map}.railings room {}", c(0));
+        assert_eq!(range(c(1)), r.x, "{map}.railings {} x", r.room);
+        assert_eq!(range(c(2)), r.z, "{map}.railings {} z", r.room);
+        assert_eq!(num(c(3)), r.y, "{map}.railings {} bottom y", r.room);
+        assert_eq!(c(4), r.surface, "{map}.railings {} surface", r.room);
+    }
+}
+
+fn check_openings(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.openings"));
+    assert_eq!(rows.len(), l.openings.len(), "{map}.openings row count");
+    for (row, o) in rows.iter().zip(&l.openings) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), o.room, "{map}.openings room {}", c(0));
+        assert_eq!(c(1), o.side, "{map}.openings {} side", o.room);
+        let centres: Vec<f64> = range(c(2));
+        assert_eq!(centres, o.at, "{map}.openings {} centres", o.room);
+        assert_eq!(num(c(3)), o.width, "{map}.openings {} width", o.room);
+        assert_eq!(range(c(4)), o.y, "{map}.openings {} y", o.room);
+    }
+}
+
+fn check_cover(map: &str, l: &data::Layout) {
     let rows = table(&format!("{map}.cover"));
-    assert_eq!(rows.len(), layout.cover.len(), "{map}.cover row count");
-    for (row, cover) in rows.iter().zip(&layout.cover) {
+    assert_eq!(rows.len(), l.cover.len(), "{map}.cover row count");
+    for (row, cover) in rows.iter().zip(&l.cover) {
         let c = |i: usize| row[i].as_str();
         assert_eq!(c(0), cover.room, "{map}.cover {} room", cover.room);
         assert_eq!(num(c(1)), cover.x, "{map}.cover {} x", cover.room);
@@ -136,59 +243,303 @@ fn check_cover(map: &str) {
     }
 }
 
+fn check_solids(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.solids"));
+    assert_eq!(rows.len(), l.solids.len(), "{map}.solids row count");
+    for (row, s) in rows.iter().zip(&l.solids) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), s.id, "{map}.solids row {}", c(0));
+        assert_eq!(c(1), s.shape, "{map}.solids {} shape", s.id);
+        assert_eq!(range(c(2)), s.x, "{map}.solids {} x", s.id);
+        assert_eq!(range(c(3)), s.z, "{map}.solids {} z", s.id);
+        assert_eq!(range(c(4)), s.y, "{map}.solids {} y", s.id);
+        assert_eq!(c(5), s.surface, "{map}.solids {} surface", s.id);
+        let high = if c(6).is_empty() {
+            None
+        } else {
+            Some(c(6).to_owned())
+        };
+        assert_eq!(high, s.high, "{map}.solids {} high side", s.id);
+    }
+}
+
+fn check_entries(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.entries"));
+    assert_eq!(rows.len(), l.entries.len(), "{map}.entries row count");
+    for (row, entry) in rows.iter().zip(&l.entries) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), entry.id, "{map}.entries row {}", c(0));
+        assert_eq!(c(1), entry.room, "{map}.entries {} room", entry.id);
+        assert_eq!(num(c(2)), entry.x, "{map}.entries {} x", entry.id);
+        assert_eq!(num(c(3)), entry.z, "{map}.entries {} z", entry.id);
+        assert_eq!(c(4), entry.kind, "{map}.entries {} kind", entry.id);
+    }
+}
+
+fn check_objects(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.objects"));
+    assert_eq!(rows.len(), l.objects.len(), "{map}.objects row count");
+    for (row, object) in rows.iter().zip(&l.objects) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), object.id, "{map}.objects row {}", c(0));
+        assert_eq!(c(1), object.room, "{map}.objects {} room", object.id);
+        assert_eq!(num(c(2)), object.x, "{map}.objects {} x", object.id);
+        assert_eq!(num(c(3)), object.z, "{map}.objects {} z", object.id);
+        assert_eq!(c(4), object.kind, "{map}.objects {} kind", object.id);
+        assert_eq!(c(5), object.payload, "{map}.objects {} payload", object.id);
+    }
+}
+
+fn check_targets(map: &str, l: &data::Layout) {
+    let rows = table(&format!("{map}.targets"));
+    assert_eq!(rows.len(), l.targets.len(), "{map}.targets row count");
+    for (row, t) in rows.iter().zip(&l.targets) {
+        let c = |i: usize| row[i].as_str();
+        assert_eq!(c(0), t.id, "{map}.targets row {}", c(0));
+        assert_eq!(num(c(1)), t.x, "{map}.targets {} x", t.id);
+        assert_eq!(num(c(2)), t.z, "{map}.targets {} z", t.id);
+        let to = if c(3).is_empty() {
+            None
+        } else {
+            Some(num(c(3)))
+        };
+        assert_eq!(to, t.x_to, "{map}.targets {} moves to", t.id);
+        let speed = if c(4).is_empty() { 0.0 } else { num(c(4)) };
+        assert_eq!(speed, t.speed, "{map}.targets {} speed", t.id);
+    }
+}
+
+/// Every list with a spec table is checked cell by cell; every list
+/// without one must be empty.
+fn check_all_lists(map: &str) {
+    let l = layout(map);
+    let lens = lengths(&l);
+    for (i, name) in LISTS.iter().enumerate() {
+        let rows = table(&format!("{map}.{name}"));
+        if rows.is_empty() {
+            assert_eq!(
+                lens[i], 0,
+                "{map}.{name} has no spec table and must be empty"
+            );
+        }
+    }
+    if !table(&format!("{map}.rooms")).is_empty() {
+        check_rooms(map, &l);
+    }
+    if !table(&format!("{map}.doors")).is_empty() {
+        check_doors(map, &l);
+    }
+    if !table(&format!("{map}.flights")).is_empty() {
+        check_flights(map, &l);
+    }
+    if !table(&format!("{map}.platforms")).is_empty() {
+        check_platforms(map, &l);
+    }
+    if !table(&format!("{map}.holes")).is_empty() {
+        check_holes(map, &l);
+    }
+    if !table(&format!("{map}.railings")).is_empty() {
+        check_railings(map, &l);
+    }
+    if !table(&format!("{map}.openings")).is_empty() {
+        check_openings(map, &l);
+    }
+    if !table(&format!("{map}.cover")).is_empty() {
+        check_cover(map, &l);
+    }
+    if !table(&format!("{map}.solids")).is_empty() {
+        check_solids(map, &l);
+    }
+    if !table(&format!("{map}.entries")).is_empty() {
+        check_entries(map, &l);
+    }
+    if !table(&format!("{map}.objects")).is_empty() {
+        check_objects(map, &l);
+    }
+    if !table(&format!("{map}.targets")).is_empty() {
+        check_targets(map, &l);
+    }
+}
+
 #[test]
 fn depot_tables_match_spec() {
-    check_rooms("depot");
-    check_doors("depot");
-    check_cover("depot");
+    check_all_lists("depot");
 }
 
 #[test]
 fn tower_tables_match_spec() {
-    check_rooms("tower");
-    check_doors("tower");
-    check_cover("tower");
+    check_all_lists("tower");
 }
 
 #[test]
 fn ward_tables_match_spec() {
-    check_rooms("ward");
-    check_doors("ward");
-    let layout = layout("ward");
-    let entries = table("ward.entries");
-    assert_eq!(
-        entries.len(),
-        layout.entries.len(),
-        "ward.entries row count"
-    );
-    for (row, entry) in entries.iter().zip(&layout.entries) {
-        assert_eq!(row[0], entry.id, "ward.entries row {}", row[0]);
-        assert_eq!(row[1], entry.room, "ward.entries {} room", entry.id);
-        assert_eq!(num(&row[2]), entry.x, "ward.entries {} x", entry.id);
-        assert_eq!(num(&row[3]), entry.z, "ward.entries {} z", entry.id);
-        assert_eq!(row[4], entry.kind, "ward.entries {} kind", entry.id);
+    check_all_lists("ward");
+}
+
+#[test]
+fn range_tables_match_spec() {
+    check_all_lists("range");
+}
+
+#[test]
+fn testbox_tables_match_spec() {
+    check_all_lists("testbox");
+}
+
+/// The value of one `| Marker | Value |` spec row.
+fn marker_row(section: &str, marker: &str) -> String {
+    let mut in_section = false;
+    for line in SPEC.lines() {
+        if line.starts_with("## 12.") {
+            in_section = line.contains(section);
+            continue;
+        }
+        if in_section && line.starts_with(&format!("| {marker} |")) {
+            return line
+                .trim_matches('|')
+                .split('|')
+                .nth(1)
+                .unwrap()
+                .trim()
+                .to_owned();
+        }
     }
-    let objects = table("ward.objects");
+    panic!("spec row {marker:?} not found in section {section:?}");
+}
+
+/// The room id of a spec cell: the first alphanumeric token that
+/// contains a digit ("Room D01", "Team B D13", "T12").
+fn room_of(value: &str) -> &str {
+    value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|w| w.chars().any(|c: char| c.is_ascii_digit()))
+        .unwrap_or_else(|| panic!("no room in {value:?}"))
+}
+
+#[test]
+fn mode_markers_match_the_spec() {
+    // 12.2 depot.
+    let depot = layout("depot");
+    let m = &depot.markers;
     assert_eq!(
-        objects.len(),
-        layout.objects.len(),
-        "ward.objects row count"
+        m.bomb_attack_spawn.as_deref(),
+        Some(room_of(&marker_row("12.2", "Bomb attackers spawn")))
     );
-    for (row, object) in objects.iter().zip(&layout.objects) {
-        assert_eq!(row[0], object.id, "ward.objects row {}", row[0]);
-        assert_eq!(row[1], object.room, "ward.objects {} room", object.id);
-        assert_eq!(num(&row[2]), object.x, "ward.objects {} x", object.id);
-        assert_eq!(num(&row[3]), object.z, "ward.objects {} z", object.id);
-        assert_eq!(row[4], object.kind, "ward.objects {} kind", object.id);
-        let payload = if row[5].trim().is_empty() {
-            None
-        } else {
-            Some(row[5].trim().to_owned())
-        };
-        assert_eq!(
-            payload, object.payload,
-            "ward.objects {} payload",
-            object.id
-        );
-    }
+    assert_eq!(
+        m.bomb_defence_spawn.as_deref(),
+        Some(room_of(&marker_row("12.2", "Bomb defenders spawn")))
+    );
+    assert_eq!(
+        m.tdm_team_a.as_deref(),
+        Some(room_of(&marker_row("12.2", "TDM spawn sets")))
+    );
+    assert_eq!(
+        m.tdm_team_b.as_deref(),
+        Some(room_of(
+            marker_row("12.2", "TDM spawn sets")
+                .split(';')
+                .next()
+                .unwrap()
+                .split(',')
+                .nth(1)
+                .unwrap()
+        ))
+    );
+    // 12.3 tower.
+    let tower = layout("tower");
+    let m = &tower.markers;
+    assert_eq!(
+        m.bomb_attack_spawn.as_deref(),
+        Some(room_of(&marker_row("12.3", "Bomb attackers spawn")))
+    );
+    assert_eq!(
+        m.bomb_defence_spawn.as_deref(),
+        Some(room_of(&marker_row("12.3", "Bomb defenders spawn")))
+    );
+    assert_eq!(
+        m.tdm_team_a.as_deref(),
+        Some(room_of(&marker_row("12.3", "TDM spawn sets")))
+    );
+    // 12.4 ward: the `start` tagged room is the zombie start room.
+    let ward = layout("ward");
+    let start = ward
+        .rooms
+        .iter()
+        .find(|r| r.tags.contains(&"start".to_owned()))
+        .expect("ward has a start room")
+        .id
+        .clone();
+    assert_eq!(ward.markers.zombies_start.as_deref(), Some(start.as_str()));
+    // 12.5 range: "The player spawns at (6, 0, 4) with yaw 180°".
+    let line = SPEC
+        .lines()
+        .find(|l| l.contains("player spawns at"))
+        .expect("range spawn line");
+    let nums: Vec<f64> = line
+        .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+        .filter_map(|w| w.parse::<f64>().ok())
+        .collect();
+    let range = layout("range");
+    let ps = range
+        .markers
+        .player_spawn
+        .expect("range has a player spawn");
+    assert_eq!(ps.pos, [nums[0], nums[1], nums[2]], "spawn position");
+    assert_eq!(ps.yaw, nums[3], "spawn yaw");
+    // 12.6 testbox has no markers.
+    let testbox = layout("testbox");
+    assert!(testbox.markers.bomb_attack_spawn.is_none());
+    assert!(testbox.markers.zombies_start.is_none());
+    assert!(testbox.markers.player_spawn.is_none());
+}
+
+/// Plant volumes are given as "X 31..39, Z 1..9" in the spec.
+#[test]
+fn plant_volumes_match_the_spec() {
+    let parse = |value: &str| -> [f64; 4] {
+        let x = value
+            .split("X ")
+            .nth(1)
+            .unwrap()
+            .split(", Z ")
+            .next()
+            .unwrap();
+        let mut xparts = x.split("..");
+        let mut zparts = value.split("Z ").nth(1).unwrap().split("..");
+        [
+            xparts.next().unwrap().parse().unwrap(),
+            xparts.next().unwrap().parse().unwrap(),
+            zparts.next().unwrap().parse().unwrap(),
+            zparts.next().unwrap().parse().unwrap(),
+        ]
+    };
+    let depot = layout("depot");
+    let a = depot.markers.bomb_site_a.expect("depot site A");
+    assert_eq!(a.room, room_of(&marker_row("12.2", "Bomb site A")));
+    assert_eq!(a.plant_volume, parse(&marker_row("12.2", "Bomb site A")));
+    let b = depot.markers.bomb_site_b.expect("depot site B");
+    assert_eq!(b.room, room_of(&marker_row("12.2", "Bomb site B")));
+    assert_eq!(b.plant_volume, parse(&marker_row("12.2", "Bomb site B")));
+    let tower = layout("tower");
+    let a = tower.markers.bomb_site_a.expect("tower site A");
+    assert_eq!(a.room, room_of(&marker_row("12.3", "Bomb site A")));
+    assert_eq!(a.plant_volume, parse(&marker_row("12.3", "Bomb site A")));
+    let b = tower.markers.bomb_site_b.expect("tower site B");
+    assert_eq!(b.room, room_of(&marker_row("12.3", "Bomb site B")));
+    assert_eq!(b.plant_volume, parse(&marker_row("12.3", "Bomb site B")));
+}
+
+/// Unknown fields are errors (SPEC.md 12.8: deny_unknown_fields).
+#[test]
+fn unknown_fields_are_errors() {
+    let err = ron::from_str::<data::Layout>("(id: \"x\", rooms: [], doors: [], bogus: 1)")
+        .err()
+        .expect("unknown top-level field fails");
+    assert!(err.to_string().contains("Unexpected field"), "{err}");
+    let err = ron::from_str::<data::Layout>(
+        "(id: \"x\", rooms: [(id: \"A\", name: \"A\", x: (0.0, 1.0), z: (0.0, 1.0), y: (0.0, 2.0), floor: \"concrete\", wall: \"brick\", tags: [], bogus: 2)])",
+    )
+    .err()
+    .expect("unknown room field fails");
+    assert!(err.to_string().contains("Unexpected field"), "{err}");
 }

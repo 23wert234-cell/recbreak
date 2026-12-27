@@ -18,21 +18,21 @@ fn workspace_root() -> std::path::PathBuf {
 
 fn layout(rooms: &str, doors: &str) -> ufg_map::Layout {
     ron::from_str(&format!(
-        "(id: \"t\", rooms: [{rooms}], doors: [{doors}], cover: [], markers: None)"
+        "(id: \"t\", rooms: [{rooms}], doors: [{doors}], cover: [])"
     ))
     .expect("layout parses")
 }
 
 fn room(id: &str, x: [f64; 2], z: [f64; 2], y: [f64; 2]) -> String {
     format!(
-        "(id: \"{id}\", name: \"{id}\", x: {:?}, z: {:?}, y: {:?}, floor: \"concrete\", wall: \"brick\", tags: [])",
-        x, z, y
+        "(id: \"{id}\", name: \"{id}\", x: ({}, {}), z: ({}, {}), y: ({}, {}), floor: \"concrete\", wall: \"brick\", tags: [])",
+        x[0], x[1], z[0], z[1], y[0], y[1]
     )
 }
 
 fn door(id: &str, a: &str, b: &str, axis: &str, wall: f64, at: f64, width: f64) -> String {
     format!(
-        "(id: \"{id}\", a: \"{a}\", b: \"{b}\", axis: \"{axis}\", wall: {wall}, at: {at}, y: 0.0, width: {width}, kind: \"open\", cost: None)"
+        "(id: \"{id}\", a: \"{a}\", b: \"{b}\", axis: \"{axis}\", wall: {wall}, at: {at}, y: 0.0, width: {width}, kind: \"open\", cost: 0)"
     )
 }
 
