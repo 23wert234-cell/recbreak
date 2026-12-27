@@ -33,6 +33,15 @@ fn lint_deps_enforces_the_dependency_table() {
         "[dependencies]\n",
         "[dependencies]\nufg_map = { path = \"../ufg_map\" }\n",
     );
+    // Windows checkouts use CRLF.
+    let broken = if broken == original {
+        original.replace(
+            "[dependencies]\r\n",
+            "[dependencies]\r\nufg_map = { path = \"../ufg_map\" }\r\n",
+        )
+    } else {
+        broken
+    };
     assert_ne!(
         broken, original,
         "ufg_core manifest has no [dependencies] section"
