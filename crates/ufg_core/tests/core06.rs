@@ -3,6 +3,8 @@
 //! (AGENTS.md rule). "Done when": a forced panic writes a complete crash
 //! file — proven by `forced_panic_writes_a_complete_crash_file`, which runs
 //! a child process that panics for real.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 use std::process::Command;
 
@@ -31,6 +33,8 @@ fn exit_codes_match_spec_1_11() {
     assert_eq!(exit::EXIT_DEVICE_LOST, 3);
     assert_eq!(exit::EXIT_BAD_COOKED_FILE, 4);
     assert_eq!(exit::EXIT_OK, 0);
+    assert!(ARCH.contains("was logged; otherwise 5 |"), "smoke test row");
+    assert_eq!(exit::EXIT_SMOKE_TEST, 5);
 }
 
 #[test]
@@ -122,10 +126,15 @@ fn forced_panic_writes_a_complete_crash_file() {
         crash::install_hook(
             Path::new(&dir),
             crash::CrashInfo {
-                gpu: "test-gpu 1.0".to_owned(),
-                settings: "vl=high".to_owned(),
+                gpu: "unknown".to_owned(),
+                settings: String::new(),
             },
         );
+        // The GPU is known only after the hook is installed.
+        crash::set_info(crash::CrashInfo {
+            gpu: "test-gpu 1.0".to_owned(),
+            settings: "vl=high".to_owned(),
+        });
         panic!("forced panic");
     }
 

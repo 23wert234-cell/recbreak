@@ -1,5 +1,6 @@
 // SPEC.md 13 — Text by key (13.6). All UI text comes from this file.
-(
+{
+    "game.title": "Recbreak",
     "menu.play": "Play",
     "menu.loadout": "Loadout",
     "menu.range": "Range",
@@ -87,4 +88,4 @@
     "end.downs": "Downs",
     "end.revives": "Revives",
     "end.points_earned": "Points earned",
-)
+}

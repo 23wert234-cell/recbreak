@@ -1,6 +1,8 @@
 //! CORE-08 — app shell (SPEC.md 1.8, 13.7). Every value copied from the spec
 //! tables is compared against the code (AGENTS.md rule). The "Done when"
 //! column is proven here: boot reaches an empty main menu.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use bevy::app::App;
 use bevy::prelude::{ButtonInput, KeyCode, State};
 use ufg::{
@@ -79,6 +81,64 @@ fn spec_tables_match_code() {
     let tokens = backticks(console_line);
     let spec_commands: Vec<String> = tokens[1..].to_vec();
     assert_eq!(spec_commands, CONSOLE_COMMANDS);
+}
+
+/// `DefaultPlugins` already contains `StatesPlugin`; a second one panics and
+/// the real game did not start.
+#[test]
+fn shell_works_when_states_plugin_is_already_there() {
+    let mut app = build_headless_app();
+    app.add_plugins(bevy::state::app::StatesPlugin);
+    install_shell(&mut app);
+    app.update();
+    assert_eq!(
+        app.world().resource::<State<AppState>>().get(),
+        &AppState::MainMenu
+    );
+}
+
+/// 1.8 window table.
+#[test]
+fn window_matches_spec() {
+    let section = section_1_8();
+    assert!(section.contains("| Title | String key `game.title` |"));
+    assert!(section.contains("1280×720, windowed, resizable, minimum 960×540"));
+    assert!(section.contains("| Clear colour | `#0B0D0C` |"));
+    let window = ufg::main_window();
+    assert_eq!(window.title, "Recbreak");
+    assert_eq!((window.width(), window.height()), (1280.0, 720.0));
+    assert_eq!(window.resize_constraints.min_width, 960.0);
+    assert_eq!(window.resize_constraints.min_height, 540.0);
+    assert!(window.resizable);
+    assert_eq!(ufg::CLEAR_COLOR.to_srgba().to_hex(), "#0B0D0C");
+}
+
+/// 1.13 `--smoke-test`: 0 after the time in the first state after `Boot`,
+/// 5 when a message with level `error` was logged.
+#[test]
+fn smoke_test_reports_errors() {
+    use bevy::app::{AppExit, Update};
+    use std::time::Duration;
+
+    assert!(ARCH.contains("| `--smoke-test <seconds>` |"));
+    assert_eq!(ufg::SMOKE_BOOT_LIMIT, Duration::from_secs(60));
+
+    let run = || {
+        let mut app = build_headless_app();
+        install_shell(&mut app);
+        app.insert_resource(ufg::SmokeTest::new(Duration::ZERO))
+            .add_systems(Update, ufg::run_smoke_test);
+        for _ in 0..3 {
+            app.update();
+        }
+        app.should_exit()
+    };
+    let dir = std::env::temp_dir().join("ufg-core08-smoke");
+    ufg_core::log::init(&dir).unwrap();
+    assert_eq!(run(), Some(AppExit::Success));
+    tracing::error!("on purpose");
+    assert_eq!(ufg_core::log::error_count(), 1);
+    assert_eq!(run(), Some(AppExit::from_code(5)));
 }
 
 #[test]

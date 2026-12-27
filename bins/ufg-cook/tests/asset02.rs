@@ -1,6 +1,7 @@
 //! ASSET-02 tests: the cooker frame hashes inputs, settings and COOK_VERSION,
 //! caches in cooked/.cache.ron, runs in parallel, and a second run does
 //! nothing while outputs stay byte-identical (SPEC.md 2.4).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};

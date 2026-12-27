@@ -1,5 +1,6 @@
 //! CORE-03 — `xtask lint-deps` enforces the SPEC.md 1.2 dependency table.
 //! Done when: a forbidden dependency makes the job fail.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 
 use std::path::Path;

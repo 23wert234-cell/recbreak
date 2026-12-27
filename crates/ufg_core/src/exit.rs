@@ -14,3 +14,6 @@ pub const EXIT_DEVICE_LOST: i32 = 3;
 
 /// Missing or invalid cooked file while in `Boot`.
 pub const EXIT_BAD_COOKED_FILE: i32 = 4;
+
+/// `--smoke-test` failed (SPEC.md 1.13).
+pub const EXIT_SMOKE_TEST: i32 = 5;

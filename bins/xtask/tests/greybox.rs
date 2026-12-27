@@ -1,6 +1,7 @@
 //! MAP-02 — greybox walls with door holes, slabs, stairs, platforms and
 //! cover; all maps can be walked through (SPEC.md 2.2, 12). Values are
 //! compared against the spec tables (12.1, 12.6).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};

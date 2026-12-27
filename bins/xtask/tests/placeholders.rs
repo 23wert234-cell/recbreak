@@ -1,6 +1,7 @@
 //! ASSET-01 — every ID in `data/` has a placeholder file that loads
 //! (SPEC.md 2.2). Also compares the placeholder table and the loudness
 //! levels used by `group_level` against the spec tables.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};

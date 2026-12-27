@@ -7,6 +7,21 @@
 
 use serde_json::{Value, json};
 
+/// Append `value` to a JSON list and return its index. Anything that is not
+/// a list becomes one.
+fn append(list: &mut Value, value: Value) -> usize {
+    if !list.is_array() {
+        *list = json!([]);
+    }
+    match list {
+        Value::Array(items) => {
+            items.push(value);
+            items.len() - 1
+        }
+        _ => 0,
+    }
+}
+
 struct Gltf {
     json: Value,
     bin: Vec<u8>,
@@ -30,21 +45,24 @@ impl Gltf {
         }
     }
 
+    /// Append `value` to the list `key` and return its index.
+    fn add(&mut self, key: &str, value: Value) -> usize {
+        append(&mut self.json[key], value)
+    }
+
     fn push(&mut self, bytes: &[u8]) -> usize {
         let offset = self.bin.len();
         self.bin.extend_from_slice(bytes);
         while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
-        let view = self.json["bufferViews"].as_array().unwrap().len();
-        self.json["bufferViews"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({
+        self.add(
+            "bufferViews",
+            json!({
                 "byteOffset": offset,
                 "byteLength": bytes.len(),
-            }));
-        view
+            }),
+        )
     }
 
     fn accessor(
@@ -65,8 +83,7 @@ impl Gltf {
             acc["min"] = json!(min);
             acc["max"] = json!(max);
         }
-        self.json["accessors"].as_array_mut().unwrap().push(acc);
-        self.json["accessors"].as_array().unwrap().len() - 1
+        self.add("accessors", acc)
     }
 
     fn f32_accessor(
@@ -118,11 +135,7 @@ impl Gltf {
             primitive["attributes"]["WEIGHTS_0"] = json!(self.f32_accessor(weights, "VEC4", None));
         }
         primitive["indices"] = json!(idx);
-        self.json["meshes"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({ "primitives": [primitive] }));
-        self.json["meshes"].as_array().unwrap().len() - 1
+        self.add("meshes", json!({ "primitives": [primitive] }))
     }
 
     fn node(&mut self, name: &str, mesh: Option<usize>, skin: Option<usize>) -> usize {
@@ -133,15 +146,11 @@ impl Gltf {
         if let Some(skin) = skin {
             node["skin"] = json!(skin);
         }
-        self.json["nodes"].as_array_mut().unwrap().push(node);
-        self.json["nodes"].as_array().unwrap().len() - 1
+        self.add("nodes", node)
     }
 
     fn child(&mut self, parent: usize, child: usize) {
-        self.json["nodes"][parent]["children"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!(child));
+        append(&mut self.json["nodes"][parent]["children"], json!(child));
     }
 
     /// One skin whose joints are the given node indices; every vertex is
@@ -153,16 +162,18 @@ impl Gltf {
             .flat_map(|m| m.iter().copied())
             .collect();
         let ibm = self.f32_accessor(&flat, "MAT4", None);
-        self.json["skins"].as_array_mut().unwrap().push(json!({
-            "joints": joints,
-            "inverseBindMatrices": ibm,
-        }));
-        self.json["skins"].as_array().unwrap().len() - 1
+        self.add(
+            "skins",
+            json!({
+                "joints": joints,
+                "inverseBindMatrices": ibm,
+            }),
+        )
     }
 
     fn write_glb(&mut self) -> Vec<u8> {
         self.json["buffers"][0]["byteLength"] = json!(self.bin.len());
-        let json_str = serde_json::to_string(&self.json).unwrap();
+        let json_str = self.json.to_string();
         let json_pad = json_str.len().div_ceil(4) * 4;
         let total = 12 + 8 + json_pad + 8 + self.bin.len();
         let mut out = Vec::with_capacity(total);

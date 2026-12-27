@@ -1,6 +1,7 @@
 //! CORE-07 — the testkit tools (SPEC.md 15.1). One example test uses each
 //! tool: headless App builder, input player, state hash, counting allocator.
 //! Values copied from the spec are compared with the code (AGENTS.md rule).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bevy::app::FixedUpdate;
 use bevy::ecs::resource::Resource;

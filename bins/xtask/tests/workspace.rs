@@ -1,6 +1,7 @@
 //! CORE-01 acceptance test: the workspace shell, toolchain, profiles and
 //! pinned dependencies match SPEC.md 1.1–1.4, and `cargo build --workspace`
 //! passes. Done when: `cargo build --workspace` passes on both systems.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

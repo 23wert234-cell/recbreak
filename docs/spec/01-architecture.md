@@ -56,6 +56,7 @@ An arrow means "may depend on". Everything not listed is forbidden. `xtask lint-
 | `ufg-server` | `ufg_server` |
 | `ufg-master` | core |
 | `ufg-cook` | core, map |
+| `xtask` | core, map |
 
 `cargo tree -p ufg-server` must not contain `wgpu`, `winit`, `cpal` or `bevy_render`.
 
@@ -74,7 +75,7 @@ Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committe
 
 | Crate | Version | Features | Used by |
 |---|---|---|---|
-| bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
+| bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, ui_picking, bevy_gizmos_render, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
 | bevy (shared) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_log, serialize | shared crates, server |
 | avian3d | 0.8.0 | 3d, parry-f32, parallel, serialize | sim, anim |
 | lightyear | 0.31.0 | std, client, server, replication, prediction, interpolation, frame_interpolation, input_native, netcode, udp | net |
@@ -186,18 +187,49 @@ Presentation systems (render, anim, audio, UI) run in `Update` and `PostUpdate`,
 
 `Overlay` is an independent state while in `InMatch`: `None`, `Scoreboard`, `Loadout`, `Pause`. The simulation never pauses.
 
+| Window | Value |
+|---|---|
+| Title | String key `game.title` |
+| Size before settings exist (UI-03) | 1280×720, windowed, resizable, minimum 960×540 |
+| Clear colour | `#0B0D0C` |
+| `MainMenu` before UI-04 | Clear colour only, no text |
+| Closing the window | Leaves the match, saves settings, exit code 0 |
+| Plugins | `DefaultPlugins` in the client. It already contains `StatesPlugin`; code that also runs headless adds `StatesPlugin` only when `is_plugin_added` is false |
+
 ## 1.9 Randomness
 
 - Simulation randomness uses `Pcg32` seeded per use: `seed = blake3(match_seed, purpose_id, entity_net_id, counter)` truncated to 64 bits. No generator state is stored in components.
 - `match_seed` is a random `u64` chosen by the server and sent in `Welcome`.
 - Presentation randomness uses a separate thread-local generator.
+- A `u32` becomes a number in 0..1 with `(x >> 8) as f32 / 16777216.0`. A number in a..b is `a + (b − a) · u`.
+- A random point on a disc of radius `R` uses two draws: `r = R · sqrt(u0)`, `φ = 2π · u1`.
+- Draws happen in the order in which this specification lists the random values.
+
+| Purpose | ID | `entity_net_id` | `counter` |
+|---|---|---|---|
+| `SHOT` (cone, one point per pellet) | 1 | Slot | Shots fired by this slot in this match |
+| `RECOIL` | 2 | Slot | Same as `SHOT` |
+| `PENETRATION` | 3 | Projectile number of the match | Penetrations so far |
+| `SWAY` (`p0..p3`, each · 2π) | 4 | Slot | 0 |
+| `SPAWN` | 5 | Slot | Tick |
+| `BOT_SIGHT` | 6 | Slot | Tick |
+| `BOT_DECISION` | 7 | Slot | Tick |
+| `BOT_AIM` | 8 | Slot | Tick |
+| `BOT_SETUP` (level, loadout, name) | 9 | Slot | Lives of this slot in this match |
+| `MODE` | 10 | 0 | Round number |
+| `WAVE` | 11 | Zombie number of the match | 0 |
+| `ZOMBIE` | 12 | Zombie number of the match | Tick |
+| `COOK` (`match_seed` = 0) | 13 | First room index · 256 + second room index | Sample number |
 
 ## 1.10 Code rules
 
 | Rule | Enforcement |
 |---|---|
 | `#![forbid(unsafe_code)]` in every crate except `ufg_testkit` | Compiler |
-| Clippy with `-D warnings`; `unwrap`, `expect`, `panic`, indexing that can fail are denied outside tests and `Boot` | Clippy lints `unwrap_used`, `expect_used`, `panic`, `indexing_slicing` |
+| Clippy with `-D warnings`; `unwrap`, `expect` and `panic` are denied outside tests | `[workspace.lints.clippy]` with `unwrap_used`, `expect_used`, `panic` = `deny`; every crate has `[lints] workspace = true`; `clippy.toml` allows them in tests |
+| Indexing with a value that comes from a file, the network or a player uses `.get()` | Review |
+| Errors returned by systems are logged with level `error` and the App continues; in tests they panic | `App::set_error_handler` with `bevy::ecs::error::error`, in tests `bevy::ecs::error::panic` |
+| Real code only: no stub, no `todo!`, no value that exists only to satisfy a test | Section 15.7 |
 | No heap allocation per tick in `SimSet` systems after warm-up | Allocation-counting test `CORE-07` |
 | Simulation functions are pure where possible: `fn step_x(state, input, cfg, world_query) -> state` | Review |
 | Systems return `Result`; errors use `thiserror` types per crate | Review |
@@ -219,4 +251,48 @@ Presentation systems (render, anim, audio, UI) run in `Update` and `PostUpdate`,
 | Settings | `%APPDATA%\ufg\` | `$XDG_CONFIG_HOME/ufg/` |
 | Logs, crash files, pipeline cache | `%LOCALAPPDATA%\ufg\` | `$XDG_DATA_HOME/ufg/` |
 
-Logs: `tracing`, level `info`, file `ufg.log`, rotated at start, 5 files kept.
+Logs: `tracing`, level `info`, file `ufg.log`, rotated at start, 5 files kept. `wgpu` logs from level `error`, `naga` from level `warn`. Development builds also print to stderr. The client installs `ufg_core::log::init` and `ufg_core::crash::install_hook` before the App is built and disables Bevy's `LogPlugin`.
+
+## 1.12 Conventions
+
+These hold in every crate, file format and formula.
+
+| Topic | Rule |
+|---|---|
+| World axes | +X east, +Y up, +Z south. Metres |
+| Yaw | Degrees, clockwise seen from above. 0 = north (−Z), 90 = east (+X), 180 = south (+Z), 270 = west (−X). Rotation: `Quat::from_rotation_y(-yaw)` |
+| Pitch | Degrees, up is positive. Rotation: `Quat::from_rotation_x(pitch)` |
+| Roll | Degrees, clockwise seen by the player is positive: the right side goes down. Rotation: `Quat::from_rotation_z(-roll)` |
+| Order | `yaw * pitch * roll` |
+| Forward vector | `(sin yaw · cos pitch, sin pitch, −cos yaw · cos pitch)` |
+| Mouse | Right increases yaw, up increases pitch |
+| Lean | −1 is full left, +1 is full right. A lean to the right has positive roll |
+| Numbers | Simulation uses `f32`. Layout files are read as `f64` and converted once, when geometry is built |
+| Rounding | `round()`, half away from zero |
+| Seconds to ticks | `round(seconds · 64)`, at least 1 |
+| "No value" in a `u8` or `u16` index | 255 or 65535 |
+
+| Index | Type | Order |
+|---|---|---|
+| Slot | `u8` | 0 to 15. Players see slot + 1 with two digits |
+| Room, door, portal | `u8` | Row in the table of chapter 12, from 0. Portals: all doors, then stairs |
+| Weapon | `u8` | Row in the first table of 5.1, from 0 (`ar556`) to 9 (`r357`); knife 10 |
+| Grenade | `u8` | `frag` 0, `flash` 1, `smoke` 2 |
+| Surface | `u8` | Row in the surface table of 5.5, from 0 (`concrete`) to 12 (`flesh`) |
+| Hitbox | `u8` | head 0, neck 1, chest 2, abdomen 3, pelvis 4, upper arm R/L 5/6, forearm R/L 7/8, thigh R/L 9/10, calf R/L 11/12, foot R/L 13/14 |
+| Team | `u8` | A 0, B 1, none 255 |
+| Quality level | `u8` | VL 0, L 1, M 2, H 3, U 4 |
+
+## 1.13 Client command line
+
+| Argument | Effect |
+|---|---|
+| none | Normal start |
+| `--connect <address:port>` | Goes from `Boot` to `Connecting` |
+| `--map <id> --mode <id> [--bots <n>] [--bot-level <name>]` | Starts an offline match directly after `Boot` |
+| `--level <VL, L, M, H, U>` | Uses this quality level for this run, does not save it |
+| `--net-sim <profile>` | Section 3.10 |
+| `--smoke-test <seconds>` | Starts normally, stays in the first state after `Boot` for this time, exits. Exit code 0 only if that state was reached within 60 s and no message with level `error` was logged; otherwise 5 |
+| `bench ...` | Section 15.2 |
+
+An argument belongs to the task that builds its feature. `--smoke-test` exists from CORE-08 on.
