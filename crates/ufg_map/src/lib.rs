@@ -199,9 +199,9 @@ fn reachability_errors(l: &Layout, errors: &mut Vec<String>) {
     let mut frontier = vec![first.id.clone()];
     while let Some(id) = frontier.pop() {
         for d in &l.doors {
-            let next = if &d.a == &id {
+            let next = if d.a == id {
                 &d.b
-            } else if &d.b == &id {
+            } else if d.b == id {
                 &d.a
             } else {
                 continue;
