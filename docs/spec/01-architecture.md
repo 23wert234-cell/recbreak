@@ -94,6 +94,7 @@ Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committe
 | governor | 0.10.4 | default | master |
 | ureq | 3.6.1 | default, json | client, server |
 | serde / ron / postcard / serde_json | 1.0.230 / 0.12.3 / 1.2.0 / 1.0.157 | derive / default / use-std / default | all |
+| zstd | 0.14.6 | — | map |
 | blake3 | 1.8.9 | default | core, cook, net, xtask |
 | rand / rand_pcg | 0.10.5 / 0.10.3 | default / — | core |
 | arrayvec | 0.7.9 | serde | core |
