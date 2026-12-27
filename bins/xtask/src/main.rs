@@ -1,3 +1,184 @@
-//! xtask — developer commands (SPEC.md 1.1). Empty shell until its first task lands.
+//! xtask — developer commands (SPEC.md 1.1).
+//!
+//! `lint-deps` enforces the crate dependency table of SPEC.md 1.2.
 #![forbid(unsafe_code)]
-fn main() {}
+
+use std::collections::BTreeSet;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+/// Crates that may depend on each other (SPEC.md 1.2). Everything not listed
+/// is forbidden. `ufg_testkit` may additionally be used as a dev-dependency
+/// anywhere.
+const TABLE: &[(&str, &[&str])] = &[
+    ("ufg_core", &[]),
+    ("ufg_map", &["ufg_core"]),
+    ("ufg_sim", &["ufg_core", "ufg_map"]),
+    ("ufg_modes", &["ufg_core", "ufg_map", "ufg_sim"]),
+    ("ufg_ai", &["ufg_core", "ufg_map", "ufg_sim", "ufg_modes"]),
+    ("ufg_net", &["ufg_core", "ufg_map", "ufg_sim", "ufg_modes"]),
+    (
+        "ufg_server",
+        &[
+            "ufg_core",
+            "ufg_map",
+            "ufg_sim",
+            "ufg_modes",
+            "ufg_ai",
+            "ufg_net",
+        ],
+    ),
+    ("ufg_render", &["ufg_core", "ufg_map", "ufg_sim"]),
+    ("ufg_anim", &["ufg_core", "ufg_map", "ufg_sim"]),
+    ("ufg_audio", &["ufg_core", "ufg_map", "ufg_sim"]),
+    (
+        "ufg_ui",
+        &["ufg_core", "ufg_map", "ufg_sim", "ufg_modes", "ufg_net"],
+    ),
+    (
+        "ufg_testkit",
+        &[
+            "ufg_core",
+            "ufg_map",
+            "ufg_sim",
+            "ufg_modes",
+            "ufg_ai",
+            "ufg_net",
+            "ufg_server",
+        ],
+    ),
+    (
+        "ufg",
+        &[
+            "ufg_core",
+            "ufg_map",
+            "ufg_sim",
+            "ufg_modes",
+            "ufg_ai",
+            "ufg_net",
+            "ufg_server",
+            "ufg_render",
+            "ufg_anim",
+            "ufg_audio",
+            "ufg_ui",
+            "ufg_testkit",
+        ],
+    ),
+    ("ufg-server", &["ufg_server"]),
+    ("ufg-master", &["ufg_core"]),
+    ("ufg-cook", &["ufg_core", "ufg_map"]),
+];
+
+#[derive(Parser)]
+#[command(about = "Developer commands for recbreak")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Enforce the crate dependency table of SPEC.md 1.2.
+    LintDeps,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::LintDeps => lint_deps(),
+    }
+}
+
+fn lint_deps() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let output = std::process::Command::new("cargo")
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .output()
+        .map_err(|e| format!("cargo metadata failed: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|e| format!("cargo metadata parse: {e}"))?;
+
+    let workspace_members: BTreeSet<String> = metadata["workspace_members"]
+        .as_array()
+        .map(|members| {
+            members
+                .iter()
+                .filter_map(|m| m.as_str())
+                .map(|m| {
+                    let name = m.split('#').next().unwrap_or(m);
+                    name.rsplit('/').next().unwrap_or(name).to_string()
+                })
+                .collect()
+        })
+        .ok_or_else(|| "cargo metadata: no workspace_members".to_string())?;
+
+    let mut violations: Vec<String> = Vec::new();
+    for package in metadata["packages"]
+        .as_array()
+        .ok_or("cargo metadata: no packages")?
+    {
+        let name = package["name"].as_str().unwrap_or_default().to_string();
+        if !workspace_members.contains(&name) {
+            continue;
+        }
+        let allowed: Vec<&str> = TABLE
+            .iter()
+            .find(|(crate_name, _)| *crate_name == name)
+            .map(|(_, deps)| deps.to_vec())
+            .unwrap_or_default();
+
+        for dep in package["dependencies"].as_array().into_iter().flatten() {
+            let dep_name = dep["name"].as_str().unwrap_or_default();
+            if !dep_name.starts_with("ufg") {
+                continue;
+            }
+            let dev = dep["kind"].as_str() == Some("dev");
+            let build = dep["kind"].as_str() == Some("build");
+            if build {
+                violations.push(format!(
+                    "{name}: build-dependency on {dep_name} is not in the 1.2 table"
+                ));
+                continue;
+            }
+            if dev && dep_name == "ufg_testkit" {
+                continue;
+            }
+            if !allowed.contains(&dep_name) {
+                violations.push(format!(
+                    "{name} may depend on {:?} — {dep_name} is not listed (SPEC.md 1.2)",
+                    allowed
+                ));
+            }
+        }
+    }
+
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "lint-deps: {} violation(s):\n{}",
+            violations.len(),
+            violations
+                .iter()
+                .map(|v| format!("  - {v}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ))
+    }
+}
