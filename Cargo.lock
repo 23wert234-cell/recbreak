@@ -10062,6 +10062,7 @@ name = "ufg_testkit"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "blake3",
  "divan",
  "image",
  "insta",
