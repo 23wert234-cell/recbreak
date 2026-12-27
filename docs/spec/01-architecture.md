@@ -1,0 +1,221 @@
+# 01 — Architecture
+
+Tasks: `CORE-*`.
+
+## 1.1 Repository layout
+
+```
+Cargo.toml                 workspace, shared dependency versions
+rust-toolchain.toml        channel = "1.100.0", components clippy, rustfmt
+deny.toml                  cargo-deny configuration
+SPEC.md, docs/spec/        this specification
+crates/
+  ufg_core/                constants, IDs, input struct, math, RNG, data-file types
+  ufg_map/                 loading of map.bin, room graph, PVS, spawn points
+  ufg_sim/                 movement, aim, weapons, ballistics, damage, grenades
+  ufg_modes/               game mode rules, including Zombies rules
+  ufg_ai/                  bots and zombie behaviour
+  ufg_net/                 protocol registration, client and server network plugins, lag history
+  ufg_server/              server App assembly (library)
+  ufg_render/              camera, lens, quality levels, lighting, materials, effects
+  ufg_anim/                skeletons, clips, procedural layers, ragdolls
+  ufg_audio/               mixing, propagation, sound events
+  ufg_ui/                  screens, on-screen elements, settings screen
+  ufg_testkit/             headless App builder, input player, state hash, counting allocator
+bins/
+  ufg/                     client binary
+  ufg-server/              dedicated server binary
+  ufg-master/              master server binary
+  ufg-cook/                asset cooker binary
+  xtask/                   developer commands
+data/                      RON tables (chapter 02)
+assets_src/                source art and audio, Git LFS
+cooked/                    cooker output, ignored by Git
+tools/blender/             Python scripts for Blender 5.2 LTS
+```
+
+## 1.2 Crate dependency rules
+
+An arrow means "may depend on". Everything not listed is forbidden. `xtask lint-deps` enforces this table.
+
+| Crate | May depend on |
+|---|---|
+| `ufg_core` | — |
+| `ufg_map` | core |
+| `ufg_sim` | core, map |
+| `ufg_modes` | core, map, sim |
+| `ufg_ai` | core, map, sim, modes |
+| `ufg_net` | core, map, sim, modes |
+| `ufg_server` | core, map, sim, modes, ai, net |
+| `ufg_render` | core, map, sim |
+| `ufg_anim` | core, map, sim |
+| `ufg_audio` | core, map, sim |
+| `ufg_ui` | core, map, sim, modes, net |
+| `ufg_testkit` | core, map, sim, modes, ai, net, server; used only as a dev-dependency |
+| `ufg` | all except `ufg-master`, `ufg-cook` |
+| `ufg-server` | `ufg_server` |
+| `ufg-master` | core |
+| `ufg-cook` | core, map |
+
+`cargo tree -p ufg-server` must not contain `wgpu`, `winit`, `cpal` or `bevy_render`.
+
+Shared items that keep these rules possible, all in `ufg_core`:
+
+| Item | Used by |
+|---|---|
+| `Settings` struct and its change events | ui writes; render, audio, anim, client read |
+| `lens` module: all formulas of 6.3 as pure functions | render, ui |
+| `events` module: shot, impact, hit, kill, explosion, step, door, mode events as Bevy messages | sim and net write them; render, anim, audio, ui read them |
+| `ServerInfo` | server, master, ui |
+
+## 1.3 Dependencies
+
+Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committed. Every entry uses `default-features = false` except where "default" is listed.
+
+| Crate | Version | Features | Used by |
+|---|---|---|---|
+| bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
+| bevy (shared) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_log, serialize | shared crates, server |
+| avian3d | 0.8.0 | 3d, parry-f32, parallel, serialize | sim, anim |
+| lightyear | 0.31.0 | std, client, server, replication, prediction, interpolation, frame_interpolation, input_native, netcode, udp | net |
+| lightyear_netcode | 0.31.0 | std | master |
+| bevy_landmass | 0.13.0 | — | ai |
+| bevy_seedling | 0.9.0 | default, hrtf, effects | audio |
+| bevy_hanabi | 0.20.0 | 3d | render |
+| bevy_rerecast | 0.6.1 | — | cook |
+| landmass_rerecast | 0.4.0 | — | cook |
+| meshopt | 0.7.0 | — | cook |
+| ctt | 0.7.1 | default | cook |
+| gltf | 1.4.1 | default, extras, names | cook |
+| exr | 1.74.3 | default | cook |
+| rayon | 1.12.0 | — | cook |
+| axum | 0.8.9 | default | master |
+| tokio | 1.55.0 | rt-multi-thread, macros, net, signal, time | master |
+| governor | 0.10.4 | default | master |
+| ureq | 3.6.1 | default, json | client, server |
+| serde / ron / postcard / serde_json | 1.0.230 / 0.12.3 / 1.2.0 / 1.0.157 | derive / default / use-std / default | all |
+| blake3 | 1.8.9 | default | core, cook, net |
+| rand / rand_pcg | 0.10.5 / 0.10.3 | default / — | core |
+| arrayvec | 0.7.9 | serde | core |
+| libm | 0.2.16 | — | core |
+| base64 | 0.23.1 | default | master, client |
+| tracing / tracing-subscriber | 0.1.45 / 0.3.24 | default / default, json | all |
+| image | 0.25.10 | png | xtask, dev-dependencies |
+| thiserror | 2.0.24 | default | all |
+| clap | 4.6.10 | derive | binaries |
+| directories | 6.0.0 | — | client, server |
+| sysinfo | 0.40.5 | default | client bench |
+| mimalloc | 3.7.3 | default | client, server |
+| divan / insta | 0.1.21 / 1.49.0 | default | dev-dependencies |
+
+`bevy_audio` must not appear in the dependency tree. Adding a dependency requires adding a row here.
+
+## 1.4 Build profiles
+
+| Profile | Settings |
+|---|---|
+| dev | `opt-level = 1` for workspace crates, `opt-level = 3` for dependencies, `debug = "line-tables-only"` |
+| release | `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`, separate debug symbols uploaded as a CI artifact |
+| profiling | inherits release, `debug = "line-tables-only"`, `strip = "none"`, Bevy feature `trace_tracy` |
+
+`.cargo/config.toml` sets `target-cpu=x86-64-v2` for both targets. The global allocator is `mimalloc` in client and server.
+
+## 1.5 Processes and Apps
+
+```mermaid
+flowchart LR
+  subgraph client process
+    C[Client App: window, render, audio, prediction]
+    S1[Embedded server App on its own thread]
+  end
+  C <-- UDP 127.0.0.1 --> S1
+  C <-- UDP --> S2[ufg-server process]
+  C -- HTTPS --> M[ufg-master]
+  S2 -- HTTPS --> M
+```
+
+| Situation | Decision |
+|---|---|
+| Offline play | The client starts `ufg_server::build_app(ServerConfig)` on a dedicated OS thread bound to `127.0.0.1:0` and connects to it over UDP loopback |
+| Hosting from the client | Same thread, bound to `0.0.0.0:27500`; other players connect to it; the host still connects over loopback |
+| Dedicated server | `ufg-server` runs the same `build_app` on its main thread |
+| Shared state between client and embedded server | None, except a `shutdown: Arc<AtomicBool>` and a one-shot channel that reports the bound port or a startup error |
+| Server loop | `ScheduleRunnerPlugin` with a 4 ms loop wait; the fixed timestep decides when ticks run |
+| Server executor | Single-threaded executor for `FixedMain`; bots' line-of-sight batches use `ComputeTaskPool` |
+| Client rendering | Pipelined rendering enabled |
+
+## 1.6 Time
+
+| Constant | Value |
+|---|---|
+| `TICK_HZ` | 64 |
+| Tick duration | 15.625 ms, `Time<Fixed>` in both Apps |
+| Maximum catch-up | 8 ticks per frame; remaining time is dropped and logged |
+| Replication send rate | 32 Hz |
+| Game time in rules | Counted in ticks (`u32`), never in floating-point seconds |
+
+## 1.7 Schedule
+
+All simulation runs in `FixedUpdate` in this chained order. The client runs only the sets marked P (predicted), and only for its own player.
+
+| Order | `SimSet` | Content | Client |
+|---|---|---|---|
+| 1 | `Input` | Read `ActionState<PlayerInput>`; bots write theirs | P |
+| 2 | `Gate` | Zero movement or fire while frozen, dead, planting or defusing | P |
+| 3 | `Move` | Movement, stance, lean, vault, stamina | P |
+| 4 | `Aim` | Free aim, sway, recoil spring | P |
+| 5 | `Weapon` | Weapon state machine, shots, reloads, throws | P |
+| 6 | `Projectiles` | Bullets, penetration, grenades | |
+| 7 | `Damage` | Apply hits, deaths, suppression, health regeneration | |
+| 8 | `Mode` | Mode rules, spawns, score, match state | |
+| 9 | `Ai` | Perception, decisions, navigation; output is used in the next tick | |
+| 10 | `History` | Store hitbox poses for lag compensation | |
+
+Presentation systems (render, anim, audio, UI) run in `Update` and `PostUpdate`, read simulation state, and never write it. Interpolated render transforms are produced in `PostUpdate` before transform propagation.
+
+## 1.8 App states
+
+| State | Enter when | Leave when |
+|---|---|---|
+| `Boot` | Process start | Core assets loaded, pipelines warmed, settings read |
+| `MainMenu` | Boot finished or match left | User starts or joins a match |
+| `Connecting` | Connection requested | `Welcome` received → `LoadingMap`; failure → `MainMenu` with the error text |
+| `LoadingMap` | `Welcome` received | Map cooked files and lightmaps on the GPU → `InMatch` |
+| `InMatch` | Map ready | Disconnect or leave → `MainMenu` |
+
+`Overlay` is an independent state while in `InMatch`: `None`, `Scoreboard`, `Loadout`, `Pause`. The simulation never pauses.
+
+## 1.9 Randomness
+
+- Simulation randomness uses `Pcg32` seeded per use: `seed = blake3(match_seed, purpose_id, entity_net_id, counter)` truncated to 64 bits. No generator state is stored in components.
+- `match_seed` is a random `u64` chosen by the server and sent in `Welcome`.
+- Presentation randomness uses a separate thread-local generator.
+
+## 1.10 Code rules
+
+| Rule | Enforcement |
+|---|---|
+| `#![forbid(unsafe_code)]` in every crate except `ufg_testkit` | Compiler |
+| Clippy with `-D warnings`; `unwrap`, `expect`, `panic`, indexing that can fail are denied outside tests and `Boot` | Clippy lints `unwrap_used`, `expect_used`, `panic`, `indexing_slicing` |
+| No heap allocation per tick in `SimSet` systems after warm-up | Allocation-counting test `CORE-07` |
+| Simulation functions are pure where possible: `fn step_x(state, input, cfg, world_query) -> state` | Review |
+| Systems return `Result`; errors use `thiserror` types per crate | Review |
+| Public types and data fields carry their unit in the name when it is not SI (`_deg`, `_ms`, `_rpm`) | Review |
+| Shaders are WESL files in `crates/ufg_render/shaders/`, embedded into the binary | `xtask lint-assets` |
+
+## 1.11 Failure behaviour
+
+| Failure | Behaviour |
+|---|---|
+| Panic | Panic hook writes `crash-<utc>.txt` (message, backtrace, version, GPU, settings) to the data directory, then the process aborts |
+| No Vulkan 1.3 adapter | Windows: try DirectX 12. If none, show an OS message box naming the missing requirement and exit with code 2 |
+| GPU device lost | Write the crash file, show an OS message box, exit with code 3 |
+| Missing or invalid cooked file | Error naming the file; return to `MainMenu`. In `Boot`: message box and exit code 4 |
+| Audio device missing or lost | Continue without sound; retry every 5 s |
+
+| Directory | Windows | Linux |
+|---|---|---|
+| Settings | `%APPDATA%\ufg\` | `$XDG_CONFIG_HOME/ufg/` |
+| Logs, crash files, pipeline cache | `%LOCALAPPDATA%\ufg\` | `$XDG_DATA_HOME/ufg/` |
+
+Logs: `tracing`, level `info`, file `ufg.log`, rotated at start, 5 files kept.

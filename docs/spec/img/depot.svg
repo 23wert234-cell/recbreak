@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 712.0 1108.0" font-family="sans-serif" font-size="11"><rect width="100%" height="100%" fill="#fff"/>
+<g transform="translate(20,30.0)"><text x="0" y="-10" font-size="13" font-weight="bold">depot — floor Y = 0 m</text>
+<rect x="0.0" y="0.0" width="168.0" height="196.0" fill="#f6c9b8" stroke="#333" stroke-width="3"/>
+<rect x="168.0" y="0.0" width="252.0" height="140.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="420.0" y="0.0" width="140.0" height="140.0" fill="#f5e3a1" stroke="#333" stroke-width="3"/>
+<rect x="560.0" y="0.0" width="112.0" height="140.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="168.0" y="140.0" width="252.0" height="224.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="112.0" y="196.0" width="56.0" height="168.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="0.0" y="196.0" width="112.0" height="168.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="420.0" y="140.0" width="252.0" height="168.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="0.0" y="364.0" width="196.0" height="140.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="196.0" y="364.0" width="224.0" height="56.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="196.0" y="420.0" width="112.0" height="84.0" fill="#f5e3a1" stroke="#333" stroke-width="3"/>
+<rect x="308.0" y="420.0" width="112.0" height="84.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="420.0" y="308.0" width="252.0" height="196.0" fill="#bcd6f2" stroke="#333" stroke-width="3"/>
+<rect x="25.2" y="47.6" width="33.6" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="89.6" y="109.2" width="16.8" height="33.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="217.0" y="33.6" width="42.0" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="329.0" y="82.6" width="42.0" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="194.6" y="110.6" width="16.8" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="457.8" y="14.0" width="8.4" height="56.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="506.8" y="56.0" width="8.4" height="56.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="588.0" y="58.8" width="56.0" height="8.4" fill="#9a9a9a" stroke="#555"/>
+<rect x="266.0" y="189.0" width="42.0" height="126.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="355.6" y="165.2" width="16.8" height="33.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="354.2" y="285.6" width="33.6" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="51.8" y="257.6" width="22.4" height="44.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="473.2" y="182.7" width="61.6" height="26.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="593.6" y="217.0" width="16.8" height="42.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="467.6" y="242.2" width="16.8" height="42.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="40.6" y="408.8" width="30.8" height="50.4" fill="#9a9a9a" stroke="#555"/>
+<rect x="117.6" y="438.2" width="16.8" height="33.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="154.0" y="413.0" width="14.0" height="14.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="231.0" y="470.4" width="42.0" height="11.2" fill="#9a9a9a" stroke="#555"/>
+<rect x="338.8" y="474.6" width="50.4" height="19.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="487.2" y="350.0" width="33.6" height="84.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="585.2" y="355.6" width="33.6" height="16.8" fill="#9a9a9a" stroke="#555"/>
+<rect x="579.6" y="431.2" width="16.8" height="33.6" fill="#9a9a9a" stroke="#555"/>
+<rect x="165.5" y="49.0" width="5.0" height="42.0" fill="#ffffff"/>
+<rect x="128.8" y="193.5" width="22.4" height="5.0" fill="#ffffff"/>
+<rect x="47.6" y="193.5" width="16.8" height="5.0" fill="#c98a3a"/>
+<rect x="417.5" y="60.2" width="5.0" height="19.6" fill="#ffffff"/>
+<rect x="273.0" y="137.5" width="42.0" height="5.0" fill="#ffffff"/>
+<rect x="557.5" y="33.6" width="5.0" height="16.8" fill="#c98a3a"/>
+<rect x="466.2" y="137.5" width="19.6" height="5.0" fill="#ffffff"/>
+<rect x="606.2" y="137.5" width="19.6" height="5.0" fill="#c98a3a"/>
+<rect x="165.5" y="324.8" width="5.0" height="22.4" fill="#ffffff"/>
+<rect x="417.5" y="203.0" width="5.0" height="42.0" fill="#ffffff"/>
+<rect x="294.0" y="361.5" width="28.0" height="5.0" fill="#ffffff"/>
+<rect x="109.5" y="229.6" width="5.0" height="16.8" fill="#c98a3a"/>
+<rect x="130.2" y="361.5" width="19.6" height="5.0" fill="#ffffff"/>
+<rect x="33.6" y="361.5" width="16.8" height="5.0" fill="#c98a3a"/>
+<rect x="193.5" y="382.2" width="5.0" height="19.6" fill="#ffffff"/>
+<rect x="243.6" y="417.5" width="16.8" height="5.0" fill="#c98a3a"/>
+<rect x="355.6" y="417.5" width="16.8" height="5.0" fill="#c98a3a"/>
+<rect x="417.5" y="380.8" width="5.0" height="22.4" fill="#ffffff"/>
+<rect x="525.0" y="305.5" width="42.0" height="5.0" fill="#ffffff"/>
+<rect x="305.5" y="467.6" width="5.0" height="16.8" fill="#c98a3a"/>
+<rect x="417.5" y="326.2" width="5.0" height="19.6" fill="#ffffff"/>
+<rect x="193.5" y="453.6" width="5.0" height="16.8" fill="#c98a3a"/>
+<text x="84.0" y="16.0" text-anchor="middle">D01 Loading Bay</text>
+<text x="294.0" y="16.0" text-anchor="middle">D02 Machine Shop</text>
+<text x="490.0" y="16.0" text-anchor="middle">D03 Parts Store</text>
+<text x="616.0" y="16.0" text-anchor="middle">D04 Locker Room</text>
+<text x="294.0" y="156.0" text-anchor="middle">D05 Train Hall</text>
+<text x="140.0" y="212.0" text-anchor="middle">D06</text>
+<text x="56.0" y="212.0" text-anchor="middle">D07 Office</text>
+<text x="546.0" y="156.0" text-anchor="middle">D08 Paint Shop</text>
+<text x="98.0" y="380.0" text-anchor="middle">D09 Boiler Room</text>
+<text x="308.0" y="380.0" text-anchor="middle">D10 South Passage</text>
+<text x="252.0" y="436.0" text-anchor="middle">D11 Fuse Room</text>
+<text x="364.0" y="436.0" text-anchor="middle">D12 Toilets</text>
+<text x="546.0" y="324.0" text-anchor="middle">D13 Yard Gate</text>
+</g>
+<g transform="translate(20,584.0)"><text x="0" y="-10" font-size="13" font-weight="bold">depot — floor Y = 4 m</text>
+<rect x="0.0" y="196.0" width="168.0" height="168.0" fill="#eeeeee" stroke="#333" stroke-width="3"/>
+<rect x="61.6" y="240.8" width="44.8" height="22.4" fill="#9a9a9a" stroke="#555"/>
+<rect x="114.8" y="301.0" width="8.4" height="42.0" fill="#9a9a9a" stroke="#555"/>
+<rect x="165.5" y="271.6" width="5.0" height="16.8" fill="#ffffff"/>
+<text x="84.0" y="212.0" text-anchor="middle">D14 Upper Office</text>
+</g>
+</svg>

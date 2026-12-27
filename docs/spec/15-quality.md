@@ -1,0 +1,96 @@
+# 15 — Quality and performance
+
+Crates: all, `xtask`. Tasks: `QA-*`.
+
+## 15.1 Automated tests
+
+| Group | Where | What it checks |
+|---|---|---|
+| Unit | Each crate | Pure functions against the values in this specification |
+| Data | `ufg_core` | Every data file parses; ranges, references and unique IDs are valid |
+| Movement | `ufg_sim`, map `testbox` | Speeds ±1 %, slopes, steps, vault heights, no clipping after 10 000 random inputs |
+| Aim | `ufg_sim` | Barrel direction is unchanged by view follow; limits hold for random input |
+| Ballistics | `ufg_sim` | Drop and speed at 25, 50, 100 m within 1 % of the formula; penetration of every surface at 100 mm |
+| Shots to kill | `ufg_sim` | Table in 5.5 |
+| Determinism | `ufg_sim` | 5 000 ticks of recorded input give the same state hash on Windows and Linux |
+| Prediction | `ufg_net`, headless | Client and server for 60 s per network profile: rollbacks per minute at most 2 (`lan`, `good`), 10 (`average`), 40 (`bad`) |
+| Lag compensation | `ufg_net` | A shot at an enemy moving sideways at 5 m/s, aimed at the drawn position, hits in at least 95 % of 200 tries with `average` |
+| Bots | `ufg_ai` | Hit rates in 9.8; 100 random paths per map finish without being stuck |
+| Modes | `ufg_modes` | Full match per mode with bots only at 20× speed ends with a valid result |
+| Allocation | `ufg_server` | No heap allocation in `SimSet` systems during ticks 1000 to 2000. The counting allocator lives in `ufg_testkit`, the only crate that may use `unsafe` |
+| Schedule order | `ufg_server` | Same state hash with 8 different `shuffle_seed` values |
+| Images | `ufg_render` with Mesa lavapipe | 12 fixed views per level, mean difference to the stored image below 2 % |
+| Lens | `ufg_render` | Values table in 6.3; world → window → world round trip below 0.5 px |
+
+Runner: `cargo nextest`. Snapshot tests: `insta`. Micro-benchmarks: `divan`.
+
+## 15.2 Performance benchmark
+
+`ufg bench <scene> [--level <name>] [--output 1280x720] --json <file>`
+
+| Scene | Content | Length |
+|---|---|---|
+| `bench_short` | `depot`, camera turning in D05, 4 animated characters | 3 s |
+| `bench_depot` | TDM on `depot`, 9 bots, fixed seed, camera of slot 0 played by a bot | 60 s |
+| `bench_tower` | Bomb on `tower`, 9 bots, smoke and frag every 10 s | 60 s |
+| `bench_ward` | Zombies on `ward`, round 12, 4 bots, 24 enemies alive | 60 s |
+| `bench_server` | No window, 16 bots, `depot` | 60 s |
+
+The benchmark runs without vertical sync and frame limit, with the dynamic resolution setting of the level. The first 5 s are not counted (`bench_short`: the first 0.5 s). Output per scene:
+
+- Frame time: mean, 95 %, 99 %, maximum
+- GPU time per pass from `RenderDiagnosticsPlugin`
+- CPU time per schedule and `SimSet`
+- Peak memory (process, GPU), draw calls, triangles
+- Number of pipelines created after `Boot`
+- Machine data: GPU, driver, CPU, RAM
+
+| Check | Limit |
+|---|---|
+| 99 % frame time | Frame budget of the level (0.3) on its reference machine |
+| Longest frame | 3 × frame budget |
+| Pipelines created after `Boot` | 0 |
+| Memory | 6.2 and 0.3 |
+| Regression against the previous release | 5 % in any mean value |
+
+Results of every release are committed to `bench/results/<version>/<machine>.json`.
+
+## 15.3 Input delay
+
+From mouse movement to the finished frame, measured by the client from the event time stamp to the present call: at most 1.5 frames plus the display's vertical sync wait at levels M to U, 2.5 frames at VL and L.
+
+## 15.4 Continuous integration
+
+GitHub Actions, on every pull request and on `main`.
+
+| Job | System | Steps |
+|---|---|---|
+| `lint` | ubuntu-24.04 | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `xtask lint-deps`, `xtask lint-assets`, `cargo deny check` |
+| `test-linux` | ubuntu-24.04 | Install `pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers`; `xtask placeholders`; `cargo nextest run --workspace` |
+| `test-windows` | windows-2025 | `xtask placeholders`; `cargo nextest run --workspace` without image tests |
+| `server-size` | ubuntu-24.04 | `cargo tree -p ufg-server` check (1.2) |
+| `bench-server` | ubuntu-24.04 | `bench_server`; fails above 2 × the limit in 3.9 |
+
+- CI does not download Git LFS files. Tests run on placeholders.
+- `cargo deny` allows the licences MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0, MPL-2.0, OFL-1.1. Any other licence needs a new row here.
+- `main` is protected: all jobs must pass.
+
+## 15.5 Release
+
+1. Tag `v<major>.<minor>.<patch>`.
+2. The workflow `release` downloads Git LFS files, runs `ufg-cook all --quality final` on a self-hosted runner labelled `cook`, and builds with profile `release`: Linux inside the container `ubuntu:22.04`, Windows on `windows-2025`.
+3. Archives: `ufg-<version>-linux-x86_64.tar.zst`, `ufg-<version>-windows-x86_64.zip`, `ufg-server-<version>-linux-x86_64.tar.zst`, plus `SHA256SUMS`. `CREDITS` is generated from `CREDITS.ron` and `cargo about`.
+4. The benchmark runs on the reference machines before the draft release is published.
+
+| Size limit | Value |
+|---|---|
+| Client archive | 2.0 GB |
+| Server archive | 60 MB |
+
+## 15.6 Definition of done for 1.0
+
+- All tasks in chapter 16 are done.
+- All benchmark checks pass on the five reference machines.
+- 2-hour match rotation with 16 bots: no crash, memory growth below 50 MB.
+- 1-hour session with 8 humans on a dedicated server with at least one integrated-graphics client: no crash, no desynchronised match state.
+- No open issue with the label `blocker`.
