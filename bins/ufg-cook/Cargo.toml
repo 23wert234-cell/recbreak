@@ -1,0 +1,25 @@
+[package]
+name = "ufg-cook"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_core = { workspace = true }
+ufg_map = { workspace = true }
+bevy_rerecast = { workspace = true }
+landmass_rerecast = { workspace = true }
+meshopt = { workspace = true }
+ctt = { workspace = true }
+gltf = { workspace = true }
+exr = { workspace = true }
+rayon = { workspace = true }
+blake3 = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,67 @@
+[package]
+name = "ufg"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_core = { workspace = true }
+ufg_map = { workspace = true }
+ufg_sim = { workspace = true }
+ufg_modes = { workspace = true }
+ufg_ai = { workspace = true }
+ufg_net = { workspace = true }
+ufg_server = { workspace = true }
+ufg_render = { workspace = true }
+ufg_anim = { workspace = true }
+ufg_audio = { workspace = true }
+ufg_ui = { workspace = true }
+bevy = { workspace = true, features = [
+    "multi_threaded",
+    "async_executor",
+    "bevy_state",
+    "bevy_asset",
+    "bevy_animation",
+    "gltf_animation",
+    "bevy_gltf",
+    "bevy_pbr",
+    "bevy_core_pipeline",
+    "bevy_anti_alias",
+    "bevy_post_process",
+    "bevy_light",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_ui_widgets",
+    "bevy_text",
+    "bevy_window",
+    "bevy_winit",
+    "bevy_gilrs",
+    "bevy_scene",
+    "tonemapping_luts",
+    "ktx2",
+    "zstd_rust",
+    "x11",
+    "wayland",
+] }
+mimalloc = { workspace = true }
+directories = { workspace = true }
+ureq = { workspace = true }
+base64 = { workspace = true }
+sysinfo = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# SPEC.md 1.3 — on Windows also statically-linked-dxc.
+[target.'cfg(windows)'.dependencies]
+bevy = { workspace = true, features = ["statically-linked-dxc"] }
+
+[dev-dependencies]
+ufg_testkit = { workspace = true }
+insta = { workspace = true }
+image = { workspace = true }

@@ -1,0 +1,20 @@
+[package]
+name = "ufg_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+arrayvec = { workspace = true }
+blake3 = { workspace = true }
+libm = { workspace = true }
+rand = { workspace = true }
+rand_pcg = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

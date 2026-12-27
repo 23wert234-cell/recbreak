@@ -1,0 +1,19 @@
+[package]
+name = "ufg-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_server = { workspace = true }
+mimalloc = { workspace = true }
+directories = { workspace = true }
+ureq = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,24 @@
+[package]
+name = "ufg_server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_core = { workspace = true }
+ufg_map = { workspace = true }
+ufg_sim = { workspace = true }
+ufg_modes = { workspace = true }
+ufg_ai = { workspace = true }
+ufg_net = { workspace = true }
+bevy = { workspace = true }
+mimalloc = { workspace = true }
+directories = { workspace = true }
+ureq = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

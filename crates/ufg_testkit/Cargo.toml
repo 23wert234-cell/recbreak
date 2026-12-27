@@ -1,0 +1,34 @@
+[package]
+name = "ufg_testkit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ufg_core = { workspace = true }
+ufg_map = { workspace = true }
+ufg_sim = { workspace = true }
+ufg_modes = { workspace = true }
+ufg_ai = { workspace = true }
+ufg_net = { workspace = true }
+ufg_server = { workspace = true }
+bevy = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+divan = { workspace = true }
+insta = { workspace = true }
+image = { workspace = true }
+serde = { workspace = true }
+ron = { workspace = true }
+postcard = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

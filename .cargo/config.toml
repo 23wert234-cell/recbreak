@@ -1,0 +1,4 @@
+# SPEC.md 1.4 — .cargo/config.toml sets target-cpu=x86-64-v2 for both targets
+# (Windows and Linux are both x86-64 here).
+[build]
+rustflags = ["-C", "target-cpu=x86-64-v2"]
