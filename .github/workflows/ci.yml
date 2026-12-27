@@ -53,7 +53,7 @@ jobs:
       - name: start the real game
         run: |
           sudo apt-get install -y xvfb libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
-          cargo build -p ufg
+          cargo build --workspace # same features as the tests, so nothing is built twice
           xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10
 
   test-windows:
