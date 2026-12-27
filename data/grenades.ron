@@ -1,0 +1,50 @@
+// SPEC.md 05 — Grenades (5.8).
+(
+    grenades: [
+        (
+            id: "frag",
+            fuse_s: 3.5,
+            damage: Some(120.0),
+            damage_radius: Some(2.0),
+            damage_falloff_radius: Some(8.0),
+        ),
+        (
+            id: "flash",
+            fuse_s: 1.5,
+            blindness_radius: Some(12.0),
+        ),
+        (
+            id: "smoke",
+            fuse_s: 1.5,
+            smoke_radius: Some(4.5),
+            smoke_grow_s: Some(1.0),
+            smoke_last_s: Some(15.0),
+            smoke_fade_s: Some(2.0),
+        ),
+    ],
+    throw: (
+        speed: 14.0,
+        up_deg: 8.0,
+        underhand_speed: 6.0,
+        ready_s: 0.45,
+        release_s: 0.25,
+    ),
+    physics: (
+        radius: 0.035,
+        integration_hz: 64.0,
+        restitution: 0.35,
+        tangential_keep_per_bounce: 0.75,
+        stop_below_speed: 0.3,
+    ),
+    flash: (
+        strength_formula_constant: 1.2,
+        facing_near_deg: 60.0,
+        facing_near_value: 1.0,
+        facing_far_deg: 100.0,
+        facing_far_value: 0.5,
+        facing_beyond_value: 0.2,
+        duration_s: 4.5,
+        full_white_fraction: 0.35,
+        sound_db: -30.0,
+    ),
+)

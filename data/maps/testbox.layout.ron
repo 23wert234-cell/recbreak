@@ -1,0 +1,16 @@
+// SPEC.md 12 — testbox layout (12.6). Generated entirely by `xtask greybox testbox`.
+(
+    id: "testbox",
+    rooms: [
+        (id: "B01", name: "Testbox", x: [0.0, 40.0], z: [0.0, 40.0], y: [0.0, 6.0], floor: "concrete", wall: "concrete", tags: ["ffa"]),
+    ],
+    doors: [],
+    ramps_deg: Some([15.0, 30.0, 45.0, 50.0]),
+    steps_m: Some([0.10, 0.20, 0.35, 0.45]),
+    vault_blocks_m: Some([0.4, 0.5, 1.0, 1.25, 1.4]),
+    door_types: Some(["open", "leaf"]),
+    surface_panels: Some((thickness_mm: 100, one_of_every: true)),
+    two_storey_stair: Some(true),
+    cover: [],
+    markers: Some((ffa_rooms: ["B01"])),
+)
