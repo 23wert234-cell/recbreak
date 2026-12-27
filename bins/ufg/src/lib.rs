@@ -127,19 +127,19 @@ fn console_f1(keys: Res<ButtonInput<KeyCode>>, mut open: ResMut<ConsoleOpen>) {
     }
 }
 
-/// Tab opens the scoreboard overlay while in a match (SPEC.md 1.8: overlays
-/// exist only while `InMatch`; the simulation never pauses).
+/// Tab holds the scoreboard open while in a match (SPEC.md 13.5: "Tab
+/// (hold)"); the overlay exists only while `InMatch` and the simulation
+/// never pauses. If another overlay is open, Tab does nothing.
 fn toggle_scoreboard(
     keys: Res<ButtonInput<KeyCode>>,
     current: Res<State<OverlayState>>,
     mut next: ResMut<NextState<OverlayState>>,
 ) {
-    if keys.just_pressed(KeyCode::Tab) {
-        next.set(if matches!(current.get(), OverlayState::Scoreboard) {
-            OverlayState::None
-        } else {
-            OverlayState::Scoreboard
-        });
+    if keys.just_pressed(KeyCode::Tab) && matches!(current.get(), OverlayState::None) {
+        next.set(OverlayState::Scoreboard);
+    }
+    if keys.just_released(KeyCode::Tab) && matches!(current.get(), OverlayState::Scoreboard) {
+        next.set(OverlayState::None);
     }
 }
 

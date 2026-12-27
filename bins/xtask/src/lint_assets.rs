@@ -7,9 +7,11 @@
 //! 1.1 (fonts) or created for this project. `assets_src/` is at most 8 GiB.
 //!
 //! SPEC.md 13.6: all text comes from `data/strings/en.ron`. The lint fails
-//! on missing keys (a `Text` call whose literal is not a key), unused keys
-//! (keys no Rust source references) and `Text` calls that do not take a
-//! string literal.
+//! on missing keys (a `Text` call whose literal is not a key), on unused
+//! keys (the `KEYS` list in `crates/ufg_ui/src/lib.rs` does not count as
+//! usage), on keys in `data/strings/unused.txt` that Rust source uses, and
+//! on `Text` calls that do not take a string literal. A task that uses a
+//! key removes its line from `data/strings/unused.txt`.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -122,6 +124,21 @@ fn licence_allowed(licence: &str) -> bool {
 pub fn check_strings(data: &Path, source_roots: &[PathBuf]) -> Result<(), String> {
     let en_path = data.join("strings").join("en.ron");
     let text = fs::read_to_string(&en_path).map_err(|e| format!("data/strings/en.ron: {e}"))?;
+    // Keys listed as used by no source yet (SPEC.md 13.6); a task that
+    // uses a key removes its line.
+    let mut listed: BTreeSet<String> = BTreeSet::new();
+    let unused_path = data.join("strings").join("unused.txt");
+    if unused_path.is_file() {
+        for line in fs::read_to_string(&unused_path)
+            .map_err(|e| format!("unused.txt: {e}"))?
+            .lines()
+        {
+            let key = line.trim();
+            if !key.is_empty() {
+                listed.insert(key.to_owned());
+            }
+        }
+    }
     // en.ron is a map written one pair per line; the keys are scanned
     // directly so the check also names duplicate keys with their line.
     let mut keys: BTreeSet<String> = BTreeSet::new();
@@ -153,6 +170,17 @@ pub fn check_strings(data: &Path, source_roots: &[PathBuf]) -> Result<(), String
             }
             let source =
                 fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            // The `KEYS` list itself is the definition of the keys, not a
+            // use of them (SPEC.md 13.6).
+            let source = if file
+                .to_string_lossy()
+                .replace('\\', "/")
+                .ends_with("crates/ufg_ui/src/lib.rs")
+            {
+                strip_keys_list(&source)
+            } else {
+                source
+            };
             let (file_literals, calls) = scan(&source);
             literals.extend(file_literals);
             for call in calls {
@@ -168,13 +196,33 @@ pub fn check_strings(data: &Path, source_roots: &[PathBuf]) -> Result<(), String
         }
     }
     for key in &keys {
-        if !literals.contains(key.as_str()) {
+        let used = literals.contains(key.as_str());
+        if used && listed.contains(key) {
             failures.push(format!(
-                "data/strings/en.ron: key {key:?} is used by no Rust source (SPEC.md 13.6)"
+                "data/strings/unused.txt: key {key:?} is used by Rust source — remove its line (SPEC.md 13.6)"
+            ));
+        } else if !used && !listed.contains(key) {
+            failures.push(format!(
+                "data/strings/unused.txt: key {key:?} is used by no Rust source — list it there (SPEC.md 13.6)"
             ));
         }
     }
     report(failures)
+}
+
+/// The source without the `KEYS` list: from `pub const KEYS` to the end of
+/// the array. The list defines the keys; it does not use them.
+fn strip_keys_list(source: &str) -> String {
+    let Some(start) = source.find("pub const KEYS") else {
+        return source.to_owned();
+    };
+    let Some(end) = source[start..].find("];") else {
+        return source.to_owned();
+    };
+    let mut out = String::new();
+    out.push_str(&source[..start]);
+    out.push_str(&source[start + end + 3..]);
+    out
 }
 
 fn report(failures: Vec<String>) -> Result<(), String> {

@@ -175,32 +175,47 @@ fn f1_toggles_console_in_development_builds() {
 }
 
 #[test]
-fn scoreboard_overlay_only_while_in_match() {
+fn scoreboard_is_a_hold_and_other_overlays_block_tab() {
+    assert!(
+        UI.contains("| Scoreboard | Tab (hold) |"),
+        "spec 13.5 hold row"
+    );
+
     let mut app = build_headless_app();
     install_shell(&mut app);
     app.update();
 
     // Not in a match: the overlay systems do not run.
-    tap_key(&mut app, KeyCode::Tab);
-    assert_eq!(
-        app.world().resource::<State<OverlayState>>().get(),
-        &OverlayState::None
-    );
+    press_key(&mut app, KeyCode::Tab);
+    release_key(&mut app, KeyCode::Tab);
+    assert_eq!(overlay(&app), OverlayState::None);
 
     use bevy::prelude::AppExtStates;
     app.insert_state(AppState::InMatch);
-    // Headless apps have no keyboard system to clear `just_pressed`, so the
-    // tap helper clears it itself; each tap toggles once and applies.
-    tap_key(&mut app, KeyCode::Tab);
-    assert_eq!(
-        app.world().resource::<State<OverlayState>>().get(),
-        &OverlayState::Scoreboard
-    );
-    tap_key(&mut app, KeyCode::Tab);
-    assert_eq!(
-        app.world().resource::<State<OverlayState>>().get(),
-        &OverlayState::None
-    );
+
+    // 13.5: Tab holds the scoreboard open while the key is down.
+    press_key(&mut app, KeyCode::Tab);
+    // The state transition applies on the next frame while the key is down.
+    app.update();
+    assert_eq!(overlay(&app), OverlayState::Scoreboard);
+    // Still open on later frames with the key down — not a toggle.
+    app.update();
+    assert_eq!(overlay(&app), OverlayState::Scoreboard);
+    // Releasing closes it.
+    release_key(&mut app, KeyCode::Tab);
+    assert_eq!(overlay(&app), OverlayState::None);
+
+    // With another overlay open, Tab does nothing.
+    app.insert_state(OverlayState::Pause);
+    press_key(&mut app, KeyCode::Tab);
+    app.update();
+    assert_eq!(overlay(&app), OverlayState::Pause);
+    release_key(&mut app, KeyCode::Tab);
+    assert_eq!(overlay(&app), OverlayState::Pause);
+}
+
+fn overlay(app: &App) -> OverlayState {
+    *app.world().resource::<State<OverlayState>>().get()
 }
 
 #[test]
@@ -231,13 +246,8 @@ fn press_key(app: &mut App, key: KeyCode) {
     app.update();
 }
 
-/// One full tap: press, one update where the system sees `just_pressed`,
-/// clear the flag so it does not refire, then apply the state transition.
-fn tap_key(app: &mut App, key: KeyCode) {
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(key);
-    app.update();
+/// Release the key; the transition applies on the following frame.
+fn release_key(app: &mut App, key: KeyCode) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .clear_just_pressed(key);
@@ -245,4 +255,8 @@ fn tap_key(app: &mut App, key: KeyCode) {
         .resource_mut::<ButtonInput<KeyCode>>()
         .release(key);
     app.update();
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear_just_released(key);
 }
