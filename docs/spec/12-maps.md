@@ -6,13 +6,17 @@ Crates: `ufg_map`, `ufg_cook`, `xtask`. Tasks: `MAP-*`.
 
 | Item | Decision |
 |---|---|
-| Units and axes | Metres. +X east, +Z south, +Y up. Origin is the north-west corner of floor 0. |
-| Room | Axis-aligned box. Every point a player can stand on belongs to exactly one room. |
+| Units and axes | Metres. +X east, +Z south, +Y up. Origin is the north-west corner of floor 0. Section 1.12 |
+| Room | Axis-aligned box. Every point a player can stand on belongs to exactly one room. `room_at(p)`: of all rooms whose X and Z ranges contain `p` (minimum included, maximum excluded) and whose floor is at or below `p.y + 0.05`, the one with the highest floor. If there is none, the room whose box is nearest |
 | Wall thickness | 0.20 m, centred on the shared room boundary. Exterior walls 0.30 m, placed outside the room box. |
 | Slab thickness between floors | 0.40 m |
 | Door height | 2.1 m for width < 2.0 m; 2.8 m for width >= 2.0 m; never higher than the lower ceiling of both rooms |
-| Door types | `open` = frame with no leaf. `leaf` = hinged leaf, opens 100° away from the user in 0.45 s, bullets penetrate it as `wood` 40 mm. |
-| Door leaf sync | Server-owned `DoorState { open: bool, dir: i8 }`, replicated, interpolated by the client |
+| Door types | `open` = opening with no leaf. `leaf` = hinged leaf, opens 100° away from the user in 0.45 s, bullets penetrate it as `wood` 40 mm. |
+| Door leaf | Box as wide and high as the opening, 0.04 m thick, centred on the wall plane. Hinge at the end with the lower coordinate. A `leaf` door with width >= 2.0 m has two leaves of half the width, hinged at both ends |
+| Door use | `USE` press within 1.5 m of the door centre and 40° of the view direction, measured from the camera position. Opens when closed, closes when open. No effect while the leaf moves |
+| Moving leaf | Angle is `100° · smoothstep(t / 0.45 s)`. While it moves it does not touch Bodies; bullets, sight and sound use its real angle. It is a kinematic collider on layer `Door` |
+| Leaf stops on a Body | A leaf closes only if no Body overlaps the closed leaf; otherwise the press has no effect |
+| Door leaf sync | Server-owned `DoorState` (3.3), replicated; the client computes the angle from `changed` |
 | Player clearance | No cover box lies within 1.0 m of a door centre |
 | Units of cover height | `low` boxes 1.0 m or less can be vaulted (chapter 04). Boxes above 1.25 m cannot. |
 | Map IDs in 1.0 | `depot`, `tower` (PvP), `ward` (Zombies), `range` (training), `testbox` (development only) |
@@ -31,9 +35,10 @@ The layout file is the single source for rooms, doors, markers and collision of 
 
 | Output | Rule |
 |---|---|
-| Room graph | One node per room, one portal per door or stair |
-| Room visibility set (PVS) | Conservative; doors count as open, cover is ignored. Rooms connected by a chain of 1 or 2 portals are visible to each other. For chains of 3 to 8 portals: test 16 384 segments from random points on the first portal rectangle to random points on the last one (seed = chain hash); visible if any segment passes through every portal rectangle of the chain in order |
-| Spawn points | For every room with a spawn tag: a 2.0 m grid inset 1.0 m from the walls, keeping points that are on the navmesh and at least 0.6 m from cover. Yaw faces the nearest door. |
+| Geometry | Section 12.8 |
+| Room graph | One node per room, one portal per door and per slab hole (12.8) |
+| Room visibility set (PVS) | Conservative; doors count as open, cover is ignored. Rooms connected by a chain of 1 or 2 portals are visible to each other. For chains of 3 to 8 portals: test 16 384 segments from random points on the first portal rectangle to random points on the last one (random stream `COOK` of 1.9); visible if any segment passes through every portal rectangle of the chain in order |
+| Spawn points | Section 12.9 |
 | Navmesh | Chapter 09 |
 | Tactical points | Chapter 09 |
 | Reverb class | Chapter 08, from the `Material` column and room volume |
@@ -83,7 +88,7 @@ The `Material` column sets the floor material and reverb surface. Walls use the 
 | d02 | D01 | D06 | z=14 | 10 | 0 | 1.6 | open |
 | d03 | D01 | D07 | z=14 | 4 | 0 | 1.2 | leaf |
 | d04 | D02 | D03 | x=30 | 5 | 0 | 1.4 | open |
-| d05 | D02 | D05 | z=10 | 21 | 0 | 3.0 | open |
+| d05 | D02 | D05 | z=10 | 24 | 0 | 3.0 | open |
 | d06 | D03 | D04 | x=40 | 3 | 0 | 1.2 | leaf |
 | d07 | D03 | D08 | z=10 | 34 | 0 | 1.4 | open |
 | d08 | D04 | D08 | z=10 | 44 | 0 | 1.4 | leaf |
@@ -103,13 +108,35 @@ The `Material` column sets the floor material and reverb surface. Walls use the 
 | d22 | D05 | D14 | x=12 | 20 | 4 | 1.2 | open |
 | d23 | D09 | D11 | x=14 | 33 | 0 | 1.2 | leaf |
 
-### Platforms and stairs inside rooms
+### Stairs, platforms and railings
 
-| Room | Kind | X | Z | Y | Notes |
-|---|---|---|---|---|---|
-| D05 | Gantry, `metal` grating 0.05 m thick | 12,14.4 | 10.2,25.8 | 4 | 1.1 m railing on the east edge, open at the stair head |
-| D05 | Straight stair, `metal`, 22 steps, rises north | 14.4,15.6 | 11,17.5 | 0 to 4 | Foot at z=17.5, head at z=11 |
-| D07 | Straight stair, `wood`, 22 steps, rises south | 0.2,1.4 | 17,23.5 | 0 to 4 | Opens into D14 through a slab hole of the same footprint. Creates portal D07–D14. |
+The columns are explained in 12.8.
+
+<!-- table:depot.flights -->
+| Room | X | Z | Y | Steps | Rises to | Surface |
+|---|---|---|---|---|---|---|
+| D05 | 14.4,15.6 | 11,17.5 | 0,4 | 22 | north | metal |
+| D07 | 0.2,1.4 | 17,23.5 | 0,4 | 22 | south | wood |
+
+<!-- table:depot.platforms -->
+| Room | X | Z | Top Y | Thickness | Surface | Name |
+|---|---|---|---|---|---|---|
+| D05 | 12,14.4 | 10.2,25.8 | 4 | 0.05 | metal | Gantry |
+| D05 | 14.4,15.6 | 10.2,11 | 4 | 0.05 | metal | Stair head |
+
+<!-- table:depot.holes -->
+| Room | Room below | X | Z |
+|---|---|---|---|
+| D14 | D07 | 0.2,1.4 | 17,23.5 |
+
+<!-- table:depot.railings -->
+| Room | X | Z | Bottom Y | Surface |
+|---|---|---|---|---|
+| D05 | 14.35,14.4 | 12.2,25.8 | 4 | metal |
+| D05 | 14.4,15.6 | 10.2,10.25 | 4 | metal |
+| D05 | 15.55,15.6 | 10.25,11 | 4 | metal |
+| D14 | 1.4,1.45 | 16.95,23.5 | 4 | wood |
+| D14 | 0,1.4 | 16.95,17 | 4 | wood |
 
 ### Cover
 
@@ -215,13 +242,49 @@ The `Material` column sets the floor material and reverb surface. Walls use the 
 | t23 | T11 | T16 | z=10 | 4 | 3.6 | 1.2 | leaf |
 | t24 | T13 | T18 | z=10 | 32 | 3.6 | 1.2 | leaf |
 
-### Stairs inside rooms
+### Stairs, platforms and railings
 
-T05 and T06 each contain one U-shaped `concrete` stair: a lower flight of 10 steps rising south along the outer wall (T05: X 8.1..9.5, T06: X 26.5..27.9), a landing at Y 1.8 covering Z 14.4..15.9 across the full room width, and an upper flight of 10 steps rising north along the inner wall (T05: X 10.5..11.9, T06: X 24.1..25.5). Both flights span Z 11.8..14.4. A floor slab at Y 3.6 covers Z 10..11.8.
+T05 and T06 each contain one U-shaped stair: a lower flight along the outer wall, a landing at Y 1.8, an upper flight along the inner wall and a floor slab at Y 3.6. Both rooms reach over two floors, so there is no slab hole.
+
+<!-- table:tower.flights -->
+| Room | X | Z | Y | Steps | Rises to | Surface |
+|---|---|---|---|---|---|---|
+| T05 | 8.1,9.5 | 11.8,14.4 | 0,1.8 | 10 | south | concrete |
+| T05 | 10.5,11.9 | 11.8,14.4 | 1.8,3.6 | 10 | north | concrete |
+| T06 | 26.5,27.9 | 11.8,14.4 | 0,1.8 | 10 | south | concrete |
+| T06 | 24.1,25.5 | 11.8,14.4 | 1.8,3.6 | 10 | north | concrete |
+
+<!-- table:tower.platforms -->
+| Room | X | Z | Top Y | Thickness | Surface | Name |
+|---|---|---|---|---|---|---|
+| T05 | 8.1,11.9 | 14.4,15.9 | 1.8 | 1.8 | concrete | Landing |
+| T05 | 8,12 | 10,11.8 | 3.6 | 0.4 | concrete | Upper slab |
+| T06 | 24.1,27.9 | 14.4,15.9 | 1.8 | 1.8 | concrete | Landing |
+| T06 | 24,28 | 10,11.8 | 3.6 | 0.4 | concrete | Upper slab |
+
+<!-- table:tower.railings -->
+| Room | X | Z | Bottom Y | Surface |
+|---|---|---|---|---|
+| T05 | 8.1,10.5 | 11.75,11.8 | 3.6 | metal |
+| T06 | 25.5,27.9 | 11.75,11.8 | 3.6 | metal |
 
 ### Facade openings
 
-T11, T12, T13, T16, T17 and T18 have openings on every exterior wall: 2.0 m wide, sill 0.9 m, head 2.6 m above the floor, spaced 3.0 m centre to centre starting 2.0 m from the wall corner. T12's north side is fully open above a 1.0 m parapet. An invisible player-only collider closes every facade opening.
+`Centres` are X values for north and south sides and Z values for west and east sides. T12 is fully open above a 1.0 m parapet. A `PlayerClip` collider closes every opening (12.8).
+
+<!-- table:tower.openings -->
+| Room | Side | Centres | Width | Y |
+|---|---|---|---|---|
+| T11 | west | 2,5,8 | 2.0 | 4.5,6.2 |
+| T11 | north | 2,5,8 | 2.0 | 4.5,6.2 |
+| T12 | north | 18 | 12.0 | 4.6,6.8 |
+| T13 | north | 26,29,32 | 2.0 | 4.5,6.2 |
+| T13 | east | 2,5,8 | 2.0 | 4.5,6.2 |
+| T16 | west | 12,15,18,21 | 2.0 | 4.5,6.2 |
+| T16 | south | 2,5 | 2.0 | 4.5,6.2 |
+| T17 | south | 10,13,16,19,22,25 | 2.0 | 4.5,6.2 |
+| T18 | east | 12,15,18,21 | 2.0 | 4.5,6.2 |
+| T18 | south | 30,33 | 2.0 | 4.5,6.2 |
 
 ### Cover
 
@@ -309,7 +372,16 @@ T11, T12, T13, T16, T17 and T18 have openings on every exterior wall: 2.0 m wide
 
 ### Zombie entries
 
-Each entry is a barricaded window (1.4 m wide, 6 boards) or a floor hatch. An entry is active only while its room is reachable by a living player.
+Each entry is a barricaded window (6 boards) or a floor hatch. An entry is active only while its room is reachable by a living player.
+
+| Entry | Geometry |
+|---|---|
+| Window | Opening in the exterior wall, 1.4 m wide, 0.9 to 2.1 m above the floor, centred on the entry. Closed for Bodies by `PlayerClip` (12.8) |
+| Boards | 6 boards of `wood`, 1.5 × 0.16 × 0.03 m, on the inner side of the wall, evenly spaced from 0.98 to 2.02 m. Visual only, no collider |
+| Position of a new zombie | Window: 1.0 m outside the wall plane at floor height. Hatch: at the entry, 1.9 m below the floor |
+| Position after entering | Window: 0.8 m inside the wall plane. Hatch: at the entry on the floor |
+| Movement during `Enter` | Straight line between both positions, over the sill for windows (quadratic Bézier with its middle point 1.2 m above the floor). No collision |
+| Hatch | 0.9 × 0.9 m, `metal`, drawn on the floor. The floor collider stays closed |
 
 <!-- table:ward.entries -->
 | ID | Room | X | Z | Kind |
@@ -330,6 +402,8 @@ Each entry is a barricaded window (1.4 m wide, 6 boards) or a floor hatch. An en
 | e14 | W11 | 0 | 11 | window |
 
 ### Interactive objects
+
+Objects have no collider. The position is the centre of the object on the wall; height above the floor: `wall_weapon` 1.4 m, `power_switch` 1.3 m, `medical_station` 1.2 m, `ammo_crate` and `workbench` 0 m.
 
 <!-- table:ward.objects -->
 | ID | Room | X | Z | Kind | Payload |
@@ -368,20 +442,128 @@ Each entry is a barricaded window (1.4 m wide, 6 boards) or a floor hatch. An en
 
 ## 12.5 `range` — training range
 
-One room `R01`, X 0..12, Z 0..60, Y 0..4, floor `concrete`, walls `concrete`, backstop at Z 60 of `dirt` 1.0 m thick. The player spawns at (6, 0, 4) facing +Z.
+<!-- table:range.rooms -->
+| ID | Name | X | Z | Y | Material | Wall | Tags |
+|---|---|---|---|---|---|---|---|
+| R01 | Range | 0,12 | 0,60 | 0,4 | concrete | concrete | ffa |
 
-| Element | Placement |
+The player spawns at (6, 0, 4) with yaw 180° (facing +Z).
+
+<!-- table:range.solids -->
+| ID | Shape | X | Z | Y | Surface | High side |
+|---|---|---|---|---|---|---|
+| backstop | box | 0,12 | 59,60 | 0,4 | dirt | |
+| pit_east | box | 5,5.2 | 8,12 | 0,1 | concrete | |
+| pit_north | box | 0,5.2 | 7.8,8 | 0,1 | concrete | |
+| pit_south | box | 0,5.2 | 12,12.2 | 0,1 | concrete | |
+| panel_drywall | box | 1.2,2.8 | 19,19.1 | 0,2 | drywall | |
+| panel_wood | box | 3.7,5.3 | 19,19.04 | 0,2 | wood | |
+| panel_metal_sheet | box | 6.2,7.8 | 19,19.01 | 0,2 | metal_sheet | |
+| panel_brick | box | 8.7,10.3 | 19,19.1 | 0,2 | brick | |
+| vault_block | box | 5.2,6.8 | 6.75,7.25 | 0,0.9 | wood | |
+
+A target is an upright box 0.5 × 1.7 × 0.02 m (X, Y, Z) of `metal`, standing on the floor at the given position.
+
+<!-- table:range.targets -->
+| ID | X | Z | Moves to X | Speed m/s |
+|---|---|---|---|---|
+| s14a | 3 | 14 | | |
+| s14b | 6 | 14 | | |
+| s14c | 9 | 14 | | |
+| s29a | 3 | 29 | | |
+| s29b | 6 | 29 | | |
+| s29c | 9 | 29 | | |
+| s54a | 3 | 54 | | |
+| s54b | 6 | 54 | | |
+| s54c | 9 | 54 | | |
+| p1 | 2 | 20 | | |
+| p2 | 4.5 | 20 | | |
+| p3 | 7 | 20 | | |
+| p4 | 9.5 | 20 | | |
+| m34 | 2 | 34 | 10 | 1.5 |
+
+| Element | Behaviour |
 |---|---|
-| Weapon racks | West wall, Z 1..4, one of every weapon; `Use` equips it with infinite spare magazines |
-| Static targets | 0.5 × 1.7 m steel silhouettes at Z 14, 29, 54; X 3, 6, 9; fall when hit, rise after 2 s |
-| Moving target | One silhouette on a rail at Z 34, X 2..10, 1.5 m/s back and forth |
-| Penetration wall | Panels of `drywall`, `wood`, `metal_sheet`, `brick` at Z 19, X 2, 4.5, 7, 9.5, each with a target 1 m behind |
-| Grenade pit | X 0..5, Z 8..12, 1.0 m wall around it, one of each grenade respawning every 5 s |
+| Target | Falls backwards 90° around its lower edge in 0.25 s when a projectile hits it, has no collider while down, rises in 0.5 s after 2 s. The hit does not stop the projectile's normal surface rules |
+| Moving target | Goes from X 2 to X 10 and back at constant speed, also while down |
+| Weapon racks | On the west wall at X 0.15, Y 1.3: item `i` at Z `1 + i / 3`, in the order of weapon indexes 0 to 9 (Z 1 to 4). `USE` within 1.2 m and 40° of the view direction, nearest item first. It replaces the primary or secondary weapon by class, with full magazines. Spare magazines never run out on this map |
+| Grenade pit | The three walls and the west wall enclose X 0..5, Z 8..12. Pick-ups lie on `pit_east` at (5.1, 1.0, 9) `frag`, (5.1, 1.0, 10) `flash`, (5.1, 1.0, 11) `smoke`. `USE` puts one into a free grenade slot, otherwise into slot A. A pick-up returns after 5 s |
 | Tutorial prompts | Chapter 13 |
 
 ## 12.6 `testbox` — development map
 
-Generated entirely by `xtask greybox testbox`, no `.blend`. One 40 × 40 × 6 m room containing: ramps of 15°, 30°, 45° and 50°; steps of 0.10, 0.20, 0.35 and 0.45 m; vault blocks of 0.4, 0.5, 1.0, 1.25 and 1.4 m; one door of each type; one wall panel of every surface material at 100 mm thickness; a 2-storey stair. Used by the automated movement and ballistics tests (chapter 15).
+Used by the automated movement and ballistics tests (chapter 15). No `.blend`, no markers.
+
+<!-- table:testbox.rooms -->
+| ID | Name | X | Z | Y | Material | Wall | Tags |
+|---|---|---|---|---|---|---|---|
+| B01 | Testbox | 0,40 | 0,40 | 0,6 | concrete | concrete | ffa |
+
+Both doors stand in the free wall `doorwall_*`. A door whose A and B are the same room creates no portal.
+
+<!-- table:testbox.doors -->
+| ID | A | B | Axis | At | Floor Y | Width | Type |
+|---|---|---|---|---|---|---|---|
+| b01 | B01 | B01 | z=20 | 27.5 | 0 | 1.2 | open |
+| b02 | B01 | B01 | z=20 | 30.5 | 0 | 1.2 | leaf |
+
+<!-- table:testbox.flights -->
+| Room | X | Z | Y | Steps | Rises to | Surface |
+|---|---|---|---|---|---|---|
+| B01 | 36,38 | 30,36 | 0,3 | 16 | south | concrete |
+
+<!-- table:testbox.platforms -->
+| Room | X | Z | Top Y | Thickness | Surface | Name |
+|---|---|---|---|---|---|---|
+| B01 | 34,38 | 36,39 | 3 | 0.4 | concrete | Upper floor |
+
+<!-- table:testbox.solids -->
+| ID | Shape | X | Z | Y | Surface | High side |
+|---|---|---|---|---|---|---|
+| ramp_15 | wedge | 2,4 | 30,34 | 0,1.072 | concrete | north |
+| ramp_30 | wedge | 8,10 | 30,34 | 0,2.309 | concrete | north |
+| ramp_45 | wedge | 14,16 | 30,34 | 0,4.0 | concrete | north |
+| ramp_50 | wedge | 20,22 | 30,34 | 0,4.767 | concrete | north |
+| step_010 | box | 2,3 | 10,11.5 | 0,0.1 | concrete | |
+| step_020 | box | 5,6 | 10,11.5 | 0,0.2 | concrete | |
+| step_035 | box | 8,9 | 10,11.5 | 0,0.35 | concrete | |
+| step_045 | box | 11,12 | 10,11.5 | 0,0.45 | concrete | |
+| vault_040 | box | 26,27 | 2,2.5 | 0,0.4 | wood | |
+| vault_050 | box | 28.5,29.5 | 2,2.5 | 0,0.5 | wood | |
+| vault_100 | box | 31,32 | 2,2.5 | 0,1.0 | wood | |
+| vault_125 | box | 33.5,34.5 | 2,2.5 | 0,1.25 | wood | |
+| vault_140 | box | 36,37 | 2,2.5 | 0,1.4 | wood | |
+| climb_040 | box | 26,27 | 6,8 | 0,0.4 | wood | |
+| climb_050 | box | 28.5,29.5 | 6,8 | 0,0.5 | wood | |
+| climb_100 | box | 31,32 | 6,8 | 0,1.0 | wood | |
+| climb_125 | box | 33.5,34.5 | 6,8 | 0,1.25 | wood | |
+| climb_140 | box | 36,37 | 6,8 | 0,1.4 | wood | |
+| doorwall_1 | box | 26,26.9 | 19.9,20.1 | 0,3 | concrete | |
+| doorwall_2 | box | 28.1,29.9 | 19.9,20.1 | 0,3 | concrete | |
+| doorwall_3 | box | 31.1,32 | 19.9,20.1 | 0,3 | concrete | |
+| doorwall_4 | box | 26.9,28.1 | 19.9,20.1 | 2.1,3 | concrete | |
+| doorwall_5 | box | 29.9,31.1 | 19.9,20.1 | 2.1,3 | concrete | |
+| low_beam | box | 30,32 | 12,15 | 1.4,1.6 | concrete | |
+| panel_concrete | box | 2,3 | 24,24.1 | 0,2 | concrete | |
+| panel_brick | box | 3.5,4.5 | 24,24.1 | 0,2 | brick | |
+| panel_drywall | box | 5,6 | 24,24.1 | 0,2 | drywall | |
+| panel_tile | box | 6.5,7.5 | 24,24.1 | 0,2 | tile | |
+| panel_wood | box | 8,9 | 24,24.1 | 0,2 | wood | |
+| panel_metal_sheet | box | 9.5,10.5 | 24,24.1 | 0,2 | metal_sheet | |
+| panel_metal | box | 11,12 | 24,24.1 | 0,2 | metal | |
+| panel_glass | box | 12.5,13.5 | 24,24.1 | 0,2 | glass | |
+| panel_plastic | box | 14,15 | 24,24.1 | 0,2 | plastic | |
+| panel_carpet | box | 15.5,16.5 | 24,24.1 | 0,2 | carpet | |
+| panel_fabric | box | 17,18 | 24,24.1 | 0,2 | fabric | |
+| panel_dirt | box | 18.5,19.5 | 24,24.1 | 0,2 | dirt | |
+| panel_flesh | box | 20,21 | 24,24.1 | 0,2 | flesh | |
+
+| Area | Use |
+|---|---|
+| X 2..24, Z 14..22 | Always free. Speed tests start at (2.5, 0, 16) with yaw 90° |
+| Panels at Z 24 | Ballistics tests shoot from Z 22 with yaw 180° at the panel centre, 1.0 m high; the 5.9 m behind it are free |
+| `vault_*`, `climb_*` | Approached from the north, with yaw 180°. `vault_*` is 0.5 m deep, `climb_*` 2.0 m |
+| `low_beam` | Only a crouched Body fits below |
 
 ## 12.7 Art direction per map
 
@@ -392,3 +574,176 @@ Generated entirely by `xtask greybox testbox`, no `.blend`. One 40 × 40 × 6 m 
 | ward | Night. Before power: 9 red emergency lamps. After power: 4000 K ceiling panels, 20 % of them flickering | Pale green tile, stained linen, black floor scuffs | Blood smears, scattered paper, IV stands, curtain rails |
 
 `ward` ships two complete lightmap and probe sets, `power_off` and `power_on`. Turning on power swaps the sets in one frame.
+
+## 12.8 Geometry
+
+`ufg_map::geometry::build(&Layout) -> Result<Geometry, Vec<String>>` is the only code that turns a layout into geometry. `xtask greybox` and `ufg-cook map` both call it. Neither contains its own rules.
+
+```rust
+pub struct Geometry { pub solids: Vec<Solid>, pub portals: Vec<Portal>, pub doors: Vec<DoorBin> }  // types of 2.4
+```
+
+### Layout file
+
+Types live in `ufg_core::data::layout`. Every table of this chapter is one list; a list without a table is empty and may be missing in the file. Unknown fields are an error (`#[serde(deny_unknown_fields)]`).
+
+```rust
+pub struct Layout {
+    pub id: String,
+    pub rooms: Vec<Room>, pub doors: Vec<Door>,
+    pub flights: Vec<Flight>, pub platforms: Vec<Platform>, pub holes: Vec<Hole>, pub railings: Vec<Railing>,
+    pub openings: Vec<FacadeOpening>, pub cover: Vec<Cover>, pub solids: Vec<ExtraSolid>,
+    pub entries: Vec<Entry>, pub objects: Vec<Object>, pub targets: Vec<Target>,
+    pub markers: Markers,
+}
+pub struct Room { pub id: String, pub name: String, pub x: [f64; 2], pub z: [f64; 2], pub y: [f64; 2], pub floor: String, pub wall: String, pub tags: Vec<String> }
+pub struct Door { pub id: String, pub a: String, pub b: String, pub axis: String, pub wall: f64, pub at: f64, pub y: f64, pub width: f64, pub kind: String, pub cost: u16 }
+pub struct Flight { pub room: String, pub x: [f64; 2], pub z: [f64; 2], pub y: [f64; 2], pub steps: u32, pub rises: String, pub surface: String }
+pub struct Platform { pub room: String, pub x: [f64; 2], pub z: [f64; 2], pub top: f64, pub thickness: f64, pub surface: String, pub name: String }
+pub struct Hole { pub room: String, pub below: String, pub x: [f64; 2], pub z: [f64; 2] }
+pub struct Railing { pub room: String, pub x: [f64; 2], pub z: [f64; 2], pub y: f64, pub surface: String }
+pub struct FacadeOpening { pub room: String, pub side: String, pub at: Vec<f64>, pub width: f64, pub y: [f64; 2] }
+pub struct Cover { pub room: String, pub x: f64, pub z: f64, pub w: f64, pub d: f64, pub h: f64, pub prop: String }
+pub struct ExtraSolid { pub id: String, pub shape: String, pub x: [f64; 2], pub z: [f64; 2], pub y: [f64; 2], pub surface: String, pub high: Option<String> }
+pub struct Entry { pub id: String, pub room: String, pub x: f64, pub z: f64, pub kind: String }
+pub struct Object { pub id: String, pub room: String, pub x: f64, pub z: f64, pub kind: String, pub payload: String }
+pub struct Target { pub id: String, pub x: f64, pub z: f64, pub x_to: Option<f64>, pub speed: f64 }
+pub struct Markers {
+    pub bomb_attack_spawn: Option<String>, pub bomb_defence_spawn: Option<String>,
+    pub bomb_site_a: Option<Site>, pub bomb_site_b: Option<Site>,
+    pub tdm_team_a: Option<String>, pub tdm_team_b: Option<String>,
+    pub zombies_start: Option<String>, pub player_spawn: Option<PlayerSpawn>,
+}
+pub struct Site { pub room: String, pub plant_volume: [f64; 4] }   // X minimum, X maximum, Z minimum, Z maximum
+pub struct PlayerSpawn { pub pos: [f64; 3], pub yaw: f64 }
+```
+
+### Cut and join
+
+Floors, ceilings and walls are rectangles with holes. All three use the same function. Tolerance for equal coordinates: 0.001 m.
+
+Input: a rectangle with axes `s` and `t`, a default kind, and a list of areas `(s0, s1, t0, t1, kind)`. The first area of the list that contains a point decides its kind.
+
+1. Cut the rectangle at every `s0` and `s1` of the list into columns.
+2. Cut each column at every `t0` and `t1` of the areas that cover this column into cells. A cell has the kind of its centre.
+3. Join neighbouring cells of a column that have the same kind. Remove cells of kind `hole`.
+4. Join neighbouring columns whose lists of cells are equal.
+5. Result: one rectangle per cell, ordered by `s`, then `t`.
+
+### Solids
+
+Built in this order. "Room" is the room whose list entry or side creates the solid.
+
+| Part | Rule |
+|---|---|
+| `Floor` | For each room: rectangle `s` = X, `t` = Z of the room, holes = `holes` with this `room`. From 0.40 m below the floor to the floor. Surface: `Material` |
+| `Ceiling` | For each room: rectangle `s` = X, `t` = Z. Areas: first the `holes` whose `below` is this room; then, for each room above (its floor is 0 to 1.5 m above this room's ceiling height `c`), its X and Z range with thickness `floor above − 0.40 − c`, kind `hole` if that is 0. Default thickness 0.30 m. From `c` upwards. Surface: `Wall` |
+| `Wall` | For each room and each side in the order west, east, north, south: rectangle `s` = Z (west, east) or X (north, south), `t` = Y. Areas: first the openings of all doors of this room in this plane; then `openings` and windows of this side; then the overlap with the opposite side of every other room in the same plane, kind `shared`. Default kind `exterior`. `shared` = 0.10 m thick inside this room's box. `exterior` = 0.30 m thick outside the box. Surface: `Wall` |
+| `Opening` | After the walls of a side: for each of its `openings` and windows one box 0.30 m thick outside the room's box. Layer `PlayerClip`. Not drawn |
+| `Stair` | For each flight: `steps` boxes of equal depth and equal rise. Step `i` (from 0, at the low end) reaches from the room's floor to `y0 + (y1 − y0) · (i + 1) / steps`. The low end is north if it rises to the south, south if it rises to the north |
+| `Platform` | One box from `top − thickness` to `top` |
+| `Railing` | One box 1.10 m high. Layer `PlayerClip`. Drawn |
+| `Cover` | One box, centre X and Z, size W × D, on the floor of its room. Surface from the table below |
+| `Extra` | One box or wedge per row of `solids`. Room = first room |
+
+A wall between two rooms is therefore two touching boxes of 0.10 m, one per room. Section 5.5 treats them as one wall.
+
+All solids are on layer `World` unless the table says otherwise. Door leaves are not solids; MAP-05 creates them from `doors`.
+
+| Portal | Rule |
+|---|---|
+| Door | A = column A, B = column B, kind `Leaf` or `Open`. Rectangle: the door opening in the wall plane |
+| Slab hole | After all doors. A = `below`, B = `room`, kind `Stair`. Rectangle: the hole at the floor height of `room` |
+
+### Surface of cover boxes
+
+<!-- table:props -->
+| Prop | Surface |
+|---|---|
+| crate_stack | wood |
+| crate_small | wood |
+| pallet | wood |
+| lathe | metal |
+| milling_machine | metal |
+| shelf | metal_sheet |
+| locker_row | metal_sheet |
+| rail_wagon | metal |
+| desk_pair | wood |
+| van_shell | metal_sheet |
+| paint_rack | metal_sheet |
+| boiler | metal |
+| pump_block | metal |
+| fuse_cabinet | metal_sheet |
+| toilet_stalls | plastic |
+| container | metal_sheet |
+| barrier | concrete |
+| brick_pallet | brick |
+| cement_bags | dirt |
+| partition | drywall |
+| water_tank | metal_sheet |
+| reception_desk | wood |
+| gurney | metal_sheet |
+| bench_row | plastic |
+| hospital_bed | fabric |
+| nurse_desk | wood |
+| operating_table | metal_sheet |
+| generator | metal |
+
+The table is a constant in `ufg_map::props`. A prop name that is not in it is an error.
+
+### Output of `xtask greybox` and of `rooms.glb` without final art
+
+| Item | Rule |
+|---|---|
+| Meshes | One mesh per room and surface, named `<room>__<surface>`, plus one mesh per door leaf, named `door_<id>_0` and `door_<id>_1`, closed, with the origin at the hinge |
+| Vertex data | Positions, flat normals, tangents, UV0; UV1 = UV0 |
+| UV0 | 1 m per UV unit from the world position: floors and tops (X, Z), sides facing X (Z, −Y), sides facing Z (X, −Y) |
+| Material name | `<surface>_plain` (6.6). The `.glb` contains only the name; the client creates the material from `materials.ron` |
+| Not in the file | Solids of part `Opening` |
+
+### Checks
+
+`geometry::check(&Layout, &Geometry)` returns all violations as text. Every map must return none.
+
+| Check | Rule |
+|---|---|
+| Sealed | Points on a 4 m grid, 1.0 m from the walls, 1.0 m above the floor of every room; 64 directions spread evenly over the sphere. Every ray hits a solid within 100 m, with `Cover` and `Extra` ignored |
+| Doors are free | The box of each door opening, extended by 0.30 m to both sides of the wall plane, overlaps no solid |
+| Stairs are free | A box 0.60 m wide and 0.10 m deep, from 0.36 m to 1.80 m above the centre of each step, overlaps no other solid |
+| Rooms are free | No `Floor`, `Ceiling`, `Wall` or `Opening` reaches more than 0.10 m into a room box |
+| No flat solids | Every solid is thicker than 0.001 m on each axis |
+| Cover is free | No `Cover` overlaps a `Wall`, `Stair`, `Platform` or other `Cover` by more than 0.01 m |
+
+### Expected numbers
+
+A test compares these numbers with the result of `build`. They come from the tables of this chapter; if a table changes, this table changes in the same pull request.
+
+<!-- table:geometry.counts -->
+| Map | Floor | Ceiling | Wall | Opening | Stair | Platform | Railing | Cover | Extra | Portals | Leaf doors |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| depot | 17 | 17 | 212 | 0 | 44 | 2 | 5 | 25 | 0 | 24 | 9 |
+| tower | 18 | 10 | 286 | 31 | 40 | 4 | 2 | 20 | 0 | 24 | 8 |
+| ward | 11 | 11 | 146 | 12 | 0 | 0 | 0 | 13 | 0 | 16 | 11 |
+| range | 1 | 1 | 4 | 0 | 0 | 0 | 0 | 0 | 9 | 0 | 0 |
+| testbox | 1 | 1 | 4 | 0 | 16 | 1 | 0 | 0 | 37 | 0 | 1 |
+
+## 12.9 Spawn points
+
+| Rule | Value |
+|---|---|
+| Rooms | Every room with one of the tags `spawn_a`, `spawn_b`, `ffa`, `start` |
+| Candidates | X = `x0 + 1 + 2i` up to `x1 − 1`, Z = `z0 + 1 + 2j` up to `z1 − 1`, on the floor of the room |
+| Kept if | A vertical cylinder of radius 0.55 m, from 0.01 to 1.80 m above the floor, touches no solid (both layers), and a circle of 0.55 m touches no slab hole of this room |
+| Yaw | Towards the centre of the nearest door of the room by horizontal distance, first in table order if equal; 0 if the room has no door |
+| Order | Rooms in table order, then X, then Z |
+
+The final check with the navmesh is part of BOT-01: every spawn point must be connected to every room.
+
+<!-- table:spawn.counts -->
+| Map | Points per room |
+|---|---|
+| depot | D01 39, D02 38, D03 20, D04 18, D05 52, D07 18, D08 43, D09 25, D11 12, D12 10, D13 49, D14 25 |
+| tower | T01 22, T02 28, T03 29, T07 20, T09 35, T10 26, T11 30, T12 21, T13 30, T16 26, T17 36, T18 28 |
+| ward | W01 28 |
+| range | R01 165 |
+| testbox | B01 373 |

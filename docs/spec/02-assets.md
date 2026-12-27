@@ -45,8 +45,8 @@ Sculta is a command line modeller. Its result is imported into Blender; the cook
 | Weapon | Boxes for receiver, barrel, stock, magazine with the lengths from chapter 05 and all sockets from section 2.6 |
 | Character | 15 capsules skinned to the skeleton of chapter 07 |
 | Animation clip | Two-pose clip with the exact duration and events of chapter 07 |
-| Map | `xtask greybox <map>` builds floors, walls, doors, stairs and cover boxes from the layout file, with a 1 m checker material per surface type |
-| Texture | 64×64 checker in the surface colour |
+| Map | `xtask greybox <map>` writes the geometry of section 12.8 to a `.glb`, with a 1 m checker material per surface type |
+| Texture | 64×64 checker of 8 × 8 pixel fields, `#FFFFFF` and `#A0A0A0`, for every ID in `materials.ron`: `cooked/tex/<id>_bc.png`; `n` is `#8080FF`, `orm` is `#FFFF00`, `e` is black |
 | Sound | Synthesised noise burst with the loudness and length of chapter 08 |
 
 ## 2.3 Data files
@@ -71,6 +71,8 @@ RON files in `data/`, embedded into the binaries with `include_str!`, parsed and
 | `zombies.ron` | Waves, enemies, prices | 11 |
 | `maps/<id>.layout.ron` | Layouts | 12 |
 | `strings/en.ron` | Text by key | 13 |
+
+If a section names a value that is not in its data file yet, the task that implements the section adds the field with the value of the section.
 
 `ufg_core::data::DATA_HASH` is the blake3 hash of all gameplay data files (all except `quality`, `lens`, `materials`, `anims`, `sounds`, `strings`). Client and server must have equal hashes to connect.
 
@@ -107,6 +109,60 @@ RON files in `data/`, embedded into the binaries with `include_str!`, parsed and
 | `refl_<set>_<room>.ktx2` | 128×128 cubemap, prefiltered mips, BC6H |
 
 The server loads only `map.bin`.
+
+**Maps without final art:** while `assets_src/maps/<id>/<id>.blend` does not exist, `ufg-cook map` skips steps 1 to 7. Collision, room data and `rooms.glb` then come from the geometry of section 12.8 alone. The result is a complete, playable map.
+
+### Types in `map.bin`
+
+All types live in `ufg_map::mapbin`. Indexes follow section 1.12.
+
+```rust
+pub struct MapBin {
+    pub version: u32,                 // 2. Increases with every change to these types
+    pub id: String,
+    pub data_hash: [u8; 32],          // DATA_HASH at cook time. Loading fails if it differs
+    pub rooms: Vec<RoomBin>,
+    pub portals: Vec<Portal>,         // doors in table order, then stairs
+    pub doors: Vec<DoorBin>,
+    pub pvs: Vec<u32>,                // one per room; bit n = room n is visible; the own bit is set
+    pub colliders: Vec<Solid>,        // Geometry::solids of 12.8, then prop hulls from final art
+    pub spawns: Vec<SpawnPoint>,      // MAP-04
+    pub navmesh: Vec<u8>,             // BOT-01, empty before
+    pub tactical_points: Vec<TacticalPoint>, // BOT-02, empty before
+    pub markers: Vec<Marker>,
+    pub meshes: Vec<MeshEntry>,       // ASSET-04, empty before
+}
+pub struct RoomBin { pub id: String, pub min: [f32; 3], pub max: [f32; 3], pub floor: u8, pub wall: u8, pub tags: Vec<String>, pub reverb: u8 }
+pub struct Portal { pub a: u8, pub b: u8, pub kind: PortalKind, pub min: [f32; 3], pub max: [f32; 3] } // a flat rectangle: min = max on one axis
+pub enum PortalKind { Open, Leaf { door: u8 }, Stair }
+pub struct DoorBin { pub id: String, pub portal: u8, pub leaf: bool, pub axis: Axis, pub hinge: [f32; 3], pub width: f32, pub height: f32, pub price: u16 }
+pub enum Axis { X, Z }                // axis of the wall plane, as in chapter 12
+pub struct Solid { pub shape: Shape, pub surface: u8, pub layer: Layer, pub part: Part, pub room: u8 }
+pub enum Shape {
+    Box { min: [f32; 3], max: [f32; 3] },
+    Wedge { min: [f32; 3], max: [f32; 3], high: Side }, // ramp: top rises from min.y to max.y towards `high`
+    Hull { points: Vec<[f32; 3]> },
+}
+pub enum Side { West, East, North, South }
+pub enum Layer { World, PlayerClip }  // PlayerClip stops only Bodies; bullets, sight, sound and grenades pass
+pub enum Part { Floor, Ceiling, Wall, Stair, Platform, Railing, Cover, Opening, Extra, Prop }
+pub struct SpawnPoint { pub pos: [f32; 3], pub yaw_deg: f32, pub room: u8 }
+pub struct TacticalPoint { pub pos: [f32; 3], pub room: u8, pub kind: u8, pub directions: u16, pub lean: i8 } // kind: CoverHigh 0, CoverLow 1, Corner 2, Hold 3
+pub enum Marker {
+    BombAttackSpawn { room: u8 }, BombDefenceSpawn { room: u8 },
+    BombSite { site: u8, room: u8, min: [f32; 3], max: [f32; 3] }, // Y from the room floor to 2.0 m above it
+    TeamSpawn { team: u8, room: u8 },
+    ZombieEntry { id: String, room: u8, hatch: bool, pos: [f32; 3], yaw_deg: f32 }, // yaw points into the room
+    Object { id: String, room: u8, kind: String, payload: String, pos: [f32; 3] },
+}
+pub struct MeshEntry { pub mesh: String, pub room: u8, pub material: String, pub lightmap_page: u8, pub lightmap_rect: [f32; 4] }
+```
+
+| Loading `map.bin` | Result |
+|---|---|
+| Wrong version, wrong `data_hash`, damaged file | Error that names the file and the reason; no panic |
+| Decompressed size above 64 MiB | Error |
+| Unknown index in any field | Error. The loader checks every index once |
 
 ## 2.5 Light baking
 

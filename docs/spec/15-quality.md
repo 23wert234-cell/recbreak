@@ -22,6 +22,13 @@ Crates: all, `xtask`. Tasks: `QA-*`.
 | Images | `ufg_render` with Mesa lavapipe | 12 fixed views per level, mean difference to the stored image below 2 % |
 | Lens | `ufg_render` | Values table in 6.3; world → window → world round trip below 0.5 px |
 
+| Image tests | Decision |
+|---|---|
+| Stored images | `crates/ufg_render/tests/images/<level>_<view>.png`, 640 × 360, stored in Git without LFS (`.gitattributes` rule in the same pull request) |
+| Difference | Mean over all pixels and channels of `abs(a − b) / 255` |
+| Grain, dust and time | Fixed seed, time 0 |
+| New image | `UFG_UPDATE_IMAGES=1 cargo nextest run -p ufg_render`. The pull request shows the new images and has the label `needs-human` |
+
 Runner: `cargo nextest`. Snapshot tests: `insta`. Micro-benchmarks: `divan`.
 
 ## 15.2 Performance benchmark
@@ -44,6 +51,23 @@ The benchmark runs without vertical sync and frame limit, with the dynamic resol
 - Peak memory (process, GPU), draw calls, triangles
 - Number of pipelines created after `Boot`
 - Machine data: GPU, driver, CPU, RAM
+
+The JSON file has exactly these fields. A value that cannot be measured is `null`.
+
+```json
+{
+  "schema": 1, "scene": "bench_short", "level": "M", "output": [1280, 720], "render_scale": 1.0, "seconds": 2.5, "frames": 150,
+  "frame_ms": { "mean": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0 },
+  "gpu_ms": { "<pass name>": 0.0 },
+  "cpu_ms": { "<schedule or SimSet>": 0.0 },
+  "memory_mb": { "process_peak": 0, "gpu_peak": null },
+  "draw_calls": 0, "triangles": 0, "pipelines_after_boot": 0,
+  "machine": { "gpu": "", "driver": "", "backend": "", "cpu": "", "ram_mb": 0, "os": "" },
+  "version": "", "commit": ""
+}
+```
+
+`p95` and `p99` are the nearest-rank percentiles of all counted frames.
 
 | Check | Limit |
 |---|---|

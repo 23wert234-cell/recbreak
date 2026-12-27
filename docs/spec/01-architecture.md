@@ -75,7 +75,7 @@ Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committe
 
 | Crate | Version | Features | Used by |
 |---|---|---|---|
-| bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, ui_picking, bevy_gizmos_render, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
+| bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, ui_picking, bevy_gizmos_render, default_font, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
 | bevy (shared) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_log, serialize | shared crates, server |
 | avian3d | 0.8.0 | 3d, parry-f32, parallel, serialize | sim, anim |
 | lightyear | 0.31.0 | std, client, server, replication, prediction, interpolation, frame_interpolation, input_native, netcode, udp | net |
@@ -172,6 +172,8 @@ All simulation runs in `FixedUpdate` in this chained order. The client runs only
 | 8 | `Mode` | Mode rules, spawns, score, match state | |
 | 9 | `Ai` | Perception, decisions, navigation; output is used in the next tick | |
 | 10 | `History` | Store hitbox poses for lag compensation | |
+
+`ufg_sim::SimPlugin { role: SimRole }` adds these sets. `SimRole::Server` adds all, `SimRole::Client` only the sets marked P and only for the own player, `SimRole::Sandbox` all sets inside the client App (1.14).
 
 Presentation systems (render, anim, audio, UI) run in `Update` and `PostUpdate`, read simulation state, and never write it. Interpolated render transforms are produced in `PostUpdate` before transform propagation.
 
@@ -290,9 +292,28 @@ These hold in every crate, file format and formula.
 | none | Normal start |
 | `--connect <address:port>` | Goes from `Boot` to `Connecting` |
 | `--map <id> --mode <id> [--bots <n>] [--bot-level <name>]` | Starts an offline match directly after `Boot` |
+| `--sandbox <map>` | Section 1.14 |
 | `--level <VL, L, M, H, U>` | Uses this quality level for this run, does not save it |
 | `--net-sim <profile>` | Section 3.10 |
 | `--smoke-test <seconds>` | Starts normally, stays in the first state after `Boot` for this time, exits. Exit code 0 only if that state was reached within 60 s and no message with level `error` was logged; otherwise 5 |
 | `bench ...` | Section 15.2 |
 
 An argument belongs to the task that builds its feature. `--smoke-test` exists from CORE-08 on.
+
+## 1.14 Sandbox
+
+The sandbox lets a person walk and shoot in a map before networking exists. `ufg --sandbox <map id>` goes from `Boot` directly to `LoadingMap` and `InMatch` without a server.
+
+| Item | Decision |
+|---|---|
+| Simulation | `SimRole::Sandbox`: the same functions and `SimSet` systems as on the server, in the client App |
+| Bodies | Slot 0 = the player, Team A. Slot 1 = a standing dummy without input, Team B, on spawn point 1. Damage and death work; both return after 2 s |
+| Start position | `markers.player_spawn`, otherwise spawn point 0 |
+| Loadout | Default loadout (5.2) |
+| World | `map.bin` for the simulation, `rooms.glb` for drawing |
+| Map files missing | Error that names the command `cargo run -p ufg-cook -- map --id <map>`, exit code 4 |
+| End | NET-03 replaces the sandbox by the embedded server: `--sandbox <map>` then starts an offline TDM match with 0 bots. The sandbox code is deleted in NET-03 |
+
+## 1.15 Asset directory
+
+The client, the server and `ufg-cook` look for `cooked/` in this order; the first that exists is used: the environment variable `UFG_COOKED`, `cooked/` next to the executable, `cooked/` in the working directory. All asset paths in this specification that start with `cooked/` are relative to it.

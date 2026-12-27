@@ -15,6 +15,28 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | M8 Zombies | Co-op mode complete |
 | M9 Release | Menus, master server, final art, 1.0 |
 
+### How to read a row
+
+- "Done when" is the minimum. All rules of the listed sections belong to the task, except those that another task names.
+- "Spec" sections 1.10, 1.12 and 15.7 belong to every task.
+- A table named in "Done when" is tested value by value.
+
+### Tasks that need a person or special hardware
+
+Do everything that a program can check, label the pull request `needs-human` and continue with another task.
+
+| Tasks | A person is needed for |
+|---|---|
+| ART-01 to ART-06, ZOM-08, ANI-05 | Models, textures and movement: judge the look, or make them in Blender |
+| AUD-06 | Recordings: record or choose, and listen |
+| ASSET-04, ASSET-06, ASSET-07, ASSET-08, ANI-01 | Nothing, if Blender 5.2 LTS can be installed on the machine of the agent; otherwise run the scripts there |
+| REN-08, REN-13, QA-03, QA-04, ANI-06, ANI-07 | Runs on the reference machines (0.3) |
+| REN-10, REN-11, REN-15 | Look at the new stored images once |
+| SRV-01 | A server with a public address |
+| UI-06 | One player who does not know the game |
+| QA-05, QA-07 | Play sessions with several people |
+| End of every milestone | Play the result (issue "Milestone N ready to test") |
+
 ## M0 Foundation
 
 <!-- table:tasks.m0 -->
@@ -38,21 +60,23 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | ID | Task | Crate | Needs | Spec | Done when |
 |---|---|---|---|---|---|
 | MAP-01 | Layout format, transcription of all tables, validator (overlaps, doors on shared walls, cover clearance, reachability) | ufg_map | CORE-04 | 12.1–12.6 | Validator passes for all 5 maps |
-| MAP-02 | `xtask greybox`: walls with door holes, slabs, stairs, platforms, cover | xtask | MAP-01, ASSET-01 | 2.2, 12 | All maps can be walked through |
-| MAP-03 | `map.bin` writer and loader: rooms, portals, colliders, markers | ufg_map | MAP-02, ASSET-02 | 2.4 | Server loads `depot` below 200 ms |
-| MAP-04 | PVS and spawn point generation | ufg-cook | MAP-03 | 12.1 | Every pair of rooms with a free line between 100 000 random point pairs is in the PVS; every spawn room has 8 or more points; no free line exists between the two team spawn rooms of a map |
-| MAP-05 | Doors: state, movement, collision | ufg_sim | MAP-03 | 12.1 | Leaf opens away from the user in 0.45 s |
+| MAP-02 | `xtask greybox`: walls with door holes, slabs, stairs, platforms, cover | xtask | MAP-01, ASSET-01 | 2.2, 12.8 | All checks of 12.8 pass for all 5 maps |
+| MAP-03 | `map.bin` writer and loader: rooms, portals, colliders, markers | ufg_map | MAP-02, ASSET-02 | 2.4, 12.8 | `ufg-cook map` writes a file for all 5 maps; the numbers in 12.8 are equal; the server loads `depot` below 200 ms |
+| MAP-04 | PVS and spawn point generation | ufg-cook | MAP-03 | 12.1, 12.9 | Every pair of rooms with a free line between 100 000 random point pairs is in the PVS; numbers of spawn points equal the table in 12.9; no free line exists between the two team spawn rooms of a map (120 000 random pairs, 0.1 to 2.5 m high, `Cover` ignored) |
+| MAP-05 | Doors: state, movement, collision | ufg_sim | MAP-03 | 12.1, 3.3 | Leaf opens away from the user in 29 ticks; both doors in `testbox`; a Body in the way keeps the leaf open; a ray through the opening is free after 29 ticks |
 | PLR-01 | Input collection, bindings, toggles, remainder | ufg | CORE-08 | 3.2, 13.5 | Sum of ticks equals raw mouse counts |
-| PLR-02 | `step_move` without vault | ufg_sim | MAP-03, CORE-07 | 4.1–4.3 | Movement tests pass in `testbox` |
-| PLR-03 | Stamina, sprint, fall damage | ufg_sim | PLR-02 | 4.2 | Table values within 1 % |
-| PLR-04 | Lean with wall limit | ufg_sim | PLR-02 | 4.4 | Camera never enters a wall in 10 000 random poses |
-| PLR-05 | Vault and climb | ufg_sim | PLR-02 | 4.5 | 0.45 to 1.25 m works, 1.4 m does not |
-| PLR-06 | `step_aim`, sway, wall retraction | ufg_sim | PLR-02 | 4.6 | Aim tests pass |
-| REN-01 | Two-camera structure, world image, render scale | ufg_render | CORE-08 | 6.1 | Scale 0.5 to 1.5 changes only sharpness |
-| REN-02 | Lens pass: projection, zoom, marker projection | ufg_render | REN-01 | 6.3 | Lens tests pass |
+| PLR-02 | `step_move` without vault | ufg_sim | MAP-03, CORE-07 | 4.1–4.3, 4.9 | Rows Walk to Low beam of 4.9 and "No clipping" pass |
+| PLR-03 | Stamina, sprint, fall damage | ufg_sim | PLR-02 | 4.2, 4.3, 4.9 | Rows Sprint, Jump and Fall of 4.9 pass; table values within 1 % |
+| PLR-04 | Lean with wall limit | ufg_sim | PLR-02 | 4.4, 4.9 | Test "Lean" of 4.9 passes |
+| PLR-05 | Vault and climb | ufg_sim | PLR-02 | 4.5, 4.9 | Vault table of 4.9 passes |
+| PLR-06 | `step_aim`, sway, wall retraction | ufg_sim | PLR-02 | 4.6, 4.9 | Aim tests of 4.9 pass |
+| REN-01 | Two-camera structure, world image, render scale | ufg_render | CORE-08 | 6.1 | Scale 0.5 to 1.5 changes only sharpness; `ufg --smoke-test 10` shows a test cube with a checker texture through both cameras (image test) |
+| REN-02 | Lens pass: projection, zoom, marker projection | ufg_render | REN-01 | 6.3 | Table in 6.3 and the round trip world → window → world below 0.5 px pass |
 | REN-03 | Camera placement and body camera motion | ufg_render | REN-02, PLR-04, PLR-06 | 4.7, 4.8 | Mouse movement shows in the same frame; setting 0 % removes all motion |
 | REN-04 | Portal traversal and shadow proxy | ufg_render | MAP-04, REN-01 | 6.7 | In 1 000 random views per map no visible surface is missing compared with drawing all rooms; traversal below 0.05 ms |
-| QA-01 | `ufg bench` with all outputs and scenes that exist so far | ufg | REN-04 | 15.2 | JSON contains every field of 15.2 |
+| CORE-09 | Sandbox: load `map.bin` and `rooms.glb`, one local Body, input to simulation to camera, `--sandbox`, asset directory, `show_rooms`, `timescale`, `map` | ufg | MAP-04, MAP-05, PLR-01, PLR-03, REN-03 | 1.13–1.15, 6.5, 12.8 | `ufg --sandbox depot --smoke-test 10` exits with 0 in the CI job `test-linux` after `ufg-cook map`; scripted input walks from D01 through d01 into D02 and `room_at` reports D02 |
+| CORE-10 | Console window, history, answers | ufg | CORE-08 | 13.7 | Typed line plus Enter gives the answer of the table; no input reaches the game while it is open |
+| QA-01 | `ufg bench` with all outputs and scenes that exist so far | ufg | REN-04, CORE-09 | 15.2 | JSON contains every field of 15.2 |
 
 ## M2 Shoot
 
@@ -62,8 +86,8 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | WPN-01 | Inventory, loadout, magazines | ufg_sim | CORE-04 | 5.2 | Reload order tests pass |
 | WPN-02 | Weapon state machine for all 10 firearms | ufg_sim | WPN-01, PLR-06 | 5.3 | Fire rates and reload times exact to one tick |
 | WPN-03 | Recoil and shot origin, direction, cone | ufg_sim | WPN-02 | 5.4 | Single shot peaks within 2 % of the kick value |
-| WPN-04 | Projectiles with drag, drop, sub-steps | ufg_sim | WPN-03, MAP-03 | 5.5 | Ballistics tests pass |
-| WPN-05 | Penetration and surfaces | ufg_sim | WPN-04 | 5.5 | Expected result for every surface at 100 mm |
+| WPN-04 | Projectiles with drag, drop, sub-steps | ufg_sim | WPN-03, MAP-03 | 5.5 | Table `ballistics` in 5.5 passes |
+| WPN-05 | Penetration and surfaces | ufg_sim | WPN-04 | 5.5 | Table for 100 mm in 5.5 passes with the panels in `testbox` |
 | WPN-06 | Grenades: throw, bounce, frag, flash, smoke | ufg_sim | WPN-02, MAP-05 | 5.8 | Same landing point ±1 cm in 100 runs; damage stops at closed doors |
 | WPN-07 | Melee | ufg_sim | WPN-02 | 5.9 | Range and back stab tests pass |
 | DMG-01 | Hitbox function and data | ufg_sim | PLR-04 | 5.6 | Capsules match the table in both poses |
@@ -71,7 +95,7 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | DMG-03 | Stress | ufg_sim | DMG-02, WPN-06 | 5.3 | Event increases and decay exact |
 | REN-05 | Weapon in first person, sights, scope mask | ufg_render | WPN-03, REN-03 | 6.3, 7.4 | Impact is within 0.1° of the sight picture at 25 m for every weapon |
 | REN-06 | Particle pools, impacts, tracers, casings, bullet holes | ufg_render | WPN-05, REN-01 | 6.8 | No allocation or pipeline creation while firing |
-| MAP-06 | `range` with targets, racks, grenade pit | ufg_modes | WPN-07, WPN-06, DMG-02 | 12.5 | Every weapon can be tested there |
+| MAP-06 | `range` with targets, racks, grenade pit | ufg_modes | WPN-07, WPN-06, DMG-02, CORE-09 | 12.5 | In `ufg --sandbox range` every weapon can be picked up and fired; one test per element of 12.5 |
 
 ## M3 Network
 
@@ -80,7 +104,7 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 |---|---|---|---|---|---|
 | NET-01 | Protocol registration: input, components, messages, channels, protocol ID | ufg_net | CORE-05, WPN-01 | 3.1–3.3, 3.6 | Every type survives a round trip |
 | NET-02 | Server App: schedule, fixed entities, loop, shutdown | ufg_server | NET-01, PLR-05 | 1.5–1.7 | Runs 10 min headless without a late tick |
-| NET-03 | Embedded server thread and loopback connection | ufg | NET-02, CORE-08 | 1.5 | Offline start to `InMatch` below 3 s on `testbox` |
+| NET-03 | Embedded server thread and loopback connection | ufg | NET-02, CORE-09 | 1.5, 1.13, 1.14 | Offline start to `InMatch` below 3 s on `testbox`; `--map` and `--mode` work; the sandbox code is gone and `--sandbox` uses the server |
 | NET-04 | Connection sequence, rejects, timeouts, names, slots | ufg_net | NET-02 | 3.7 | One test per reject reason and timeout |
 | NET-05 | Prediction, quantised state, rollback, correction | ufg_net | NET-03, WPN-02 | 3.4 | Prediction tests pass for all profiles |
 | NET-06 | Interpolation of Bodies, grenades, doors | ufg_net | NET-04, WPN-06 | 3.4 | No visible jump with `average`; measured delay 62.5 ms plus jitter margin |
@@ -201,4 +225,4 @@ Each row is one pull request. "Needs" lists tasks that must be merged first. Mil
 | ART-06 | Characters of both teams and survivors | assets_src | ANI-01, ASSET-05 | 7.7, 2.8 | Budgets pass |
 | QA-05 | Balance pass with stored match statistics | data | BOT-10, ART-01, ART-02 | 5.1, 9.8 | Changed values are updated in chapters 05 and 09 |
 | QA-06 | Release workflow | xtask | CORE-02, ART-04, ART-05, ART-06, ART-03, AUD-06, ANI-05, ZOM-08 | 15.5 | Archives start on clean Windows and Linux installations |
-| QA-07 | Final checks for 1.0 | all | QA-03, QA-04, QA-05, QA-06, UI-03, UI-05, UI-06, UI-07, SRV-03, SRV-05, REN-15, ANI-04, ANI-06, AUD-04, AUD-05, NET-09, NET-10, ZOM-03, ZOM-06, ZOM-09, MODE-08, BOT-09, PLR-03, CORE-03, ASSET-03 | 15.6 | List in 15.6 is complete |
+| QA-07 | Final checks for 1.0 | all | QA-03, QA-04, QA-05, QA-06, UI-03, UI-05, UI-06, UI-07, SRV-03, SRV-05, REN-15, ANI-04, ANI-06, AUD-04, AUD-05, NET-09, NET-10, ZOM-03, ZOM-06, ZOM-09, MODE-08, BOT-09, PLR-03, CORE-03, CORE-10, ASSET-03 | 15.6 | List in 15.6 is complete |

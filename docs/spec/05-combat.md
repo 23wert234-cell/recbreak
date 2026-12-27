@@ -101,11 +101,36 @@ There is no ammunition display. `MAG_CHECK` plays a 1.2 s look at the magazine a
 | `Melee` | `MELEE`, or `FIRE` with knife | 0.60 s, hit at 0.20 s | Move | `Ready` |
 | `Blocked` | Weapon near wall (4.6) | While blocked | Move, reload | `Ready` |
 
-- State changes happen on tick boundaries. The fire timer keeps its remainder, so the average rate is exact.
+- State changes happen on tick boundaries. The fire timer keeps its remainder, so the average rate is exact: the interval is `3840 / rpm` ticks, the fraction is carried in `fire_remainder` while the trigger stays pressed and is reset to 0 otherwise.
+- Semi-automatic, pump and bolt weapons need a new press of `FIRE` for each shot. A press during the last 6 ticks of `Firing` or `Cycling` is remembered and fires on the first tick of `Ready`.
+- When several inputs arrive in the same tick, the first of this list wins: `select`, `MELEE`, `RELOAD`, `FIRE`, `MAG_CHECK`, `FIRE_MODE`.
+- `Holster` runs with the old weapon's time, then `Draw` with the new weapon's time. A new `select` during `Holster` changes the target; during `Draw` it starts `Holster` again.
+- Knife: draw 0.35 s, holster 0.25 s. Grenade: draw 0.35 s, holster 0.25 s.
 - `FIRE` on an empty chamber plays a dry click and does nothing else. There is no automatic reload.
 - Cancelling a reload before "magazine out" changes nothing. Between out and in, the weapon has no magazine; the next reload starts at "in".
 - `FIRE_MODE` toggles auto and semi for weapons that have both.
 - Aiming: `ads_t` moves towards 1 or 0 by `dt / aim time`.
+
+```rust
+pub enum Action { Ready, Firing, Cycling, Reloading, MagCheck, Holster, Draw, Throw, Melee, Blocked } // u8 in this order
+pub enum Held { Primary, Secondary, Knife, GrenadeA, GrenadeB }                                        // u8 in this order
+pub struct WeaponState {
+    pub held: Held,
+    pub action: Action,
+    pub action_start: u32,     // tick
+    pub action_ticks: u16,     // length, fixed when the action starts
+    pub next: Option<Held>,    // target while holstering
+    pub reload_stage: u8,      // 0 nothing done, 1 magazine is out, 2 magazine is in
+    pub reload_factor: u8,     // 0 calm, 1 hurried, 2 panicked
+    pub fire_remainder: u16,   // 1/65536 tick
+    pub fire_buffer_until: u32,
+    pub shots: u32,            // shots fired by this slot in this match
+}
+pub struct Inventory { pub guns: [Gun; 2], pub grenades: [u8; 2] }   // grenade index per slot, 255 = used
+pub struct Gun { pub weapon: u8, pub sight: u8, pub chambered: bool, pub magazine: u8, pub spare: [u8; 6], pub auto: bool }
+```
+
+`sight`: iron 0, dot 1, scope 2. Unused entries of `spare` are 0. Weapons with the mode `auto` start in `auto`.
 
 ### Stress
 
@@ -113,7 +138,7 @@ There is no ammunition display. `MAG_CHECK` plays a 1.2 s look at the magazine a
 
 | Event | Increase |
 |---|---|
-| Bullet passes within 1.5 m of the camera | 0.10 |
+| Enemy bullet passes within 1.5 m of the camera, once per bullet | 0.10 |
 | Bullet impact within 1.0 m | 0.08 |
 | Explosion | `0.6 · sat(1 − distance / 15 m)` |
 | Taking damage | 0.30 |
@@ -132,7 +157,15 @@ There is no ammunition display. `MAG_CHECK` plays a 1.2 s look at the magazine a
 4. Spawn a projectile: position, velocity, damage, penetration, `delay` (3.5), shooter, weapon. `sg12` spawns 9.
 5. Apply recoil.
 
+**Zero:** every weapon is zeroed at 25 m. At start-up `ufg_sim` computes one angle per weapon, so that a projectile that leaves the muzzle in the aiming pose crosses the line of sight at 25 m distance, with drag and gravity. This angle is added to the barrel pitch of every shot, aimed or not. Pellets of `sg12` use it too.
+
+**Blocked line to the muzzle:** a ray from the camera position to the muzzle against `World` and `Door`. If it hits, the shot starts at the camera position and keeps its direction.
+
 ### Recoil
+
+```rust
+pub struct RecoilState { pub x: [i16; 2], pub v: [i16; 2] } // pitch, yaw. x in 1/1024 degree, v in 1/16 degree per second
+```
 
 State: angle `x` and rate `v` for pitch and yaw. Per shot, with `ω = 18 rad/s` and `K` = kick:
 
@@ -147,11 +180,29 @@ Crouched and still: kick ×0.8. Hip: kick ×1.25.
 
 Per tick for each projectile, in 1 to 4 equal sub-steps so that no step is longer than 8 m:
 
-1. `speed = speed · exp(−k · step length)`; `velocity.y −= 9.81 · sub_dt`.
+1. `v0` = velocity, `v1 = v0 · exp(−k · |v0| · sub_dt)`, then `v1.y −= 9.81 · sub_dt`. The step goes from `p` to `p + (v0 + v1) / 2 · sub_dt`; the new velocity is `v1`.
 2. Cast a ray along the step against `World` and `Door`, and test hitboxes (3.5). Handle hits in order of distance.
 3. Remove the projectile when speed < 60 m/s, after 300 m, after 3 penetrations, or when stopped.
 
 The maximum is 512 live projectiles; the oldest is removed first.
+
+A new projectile makes its first step in the tick in which it was fired. After a hit the rest of the step continues with the new direction and speed. A projectile that is outside every room box by more than 2 m is removed.
+
+Test values for a horizontal shot. The test compares at the end of the sub-step that passes the distance, with the formulas at the real distance `x`: speed `v0 · exp(−k·x)`, drop `9.81 · (exp(2kx) − 1 − 2kx) / (4 k² v0²)`. Tolerance 1 %, drop of `sg12` 3 %.
+
+<!-- table:ballistics -->
+| ID | Speed at 25 m | 50 m | 100 m | Drop mm at 25 m | 50 m | 100 m |
+|---|---|---|---|---|---|---|
+| `ar556` | 856 | 833 | 788 | 4.0 | 16.4 | 68.3 |
+| `ak762` | 692 | 670 | 628 | 6.1 | 25.1 | 104.8 |
+| `smg9` | 379 | 358 | 321 | 19.9 | 82.6 | 356.9 |
+| `smg45` | 279 | 268 | 247 | 37.4 | 153.9 | 650.8 |
+| `sg12` | 344 | 296 | 220 | 21.2 | 94.6 | 476.9 |
+| `dmr762` | 804 | 788 | 757 | 4.6 | 18.7 | 77.0 |
+| `bolt762` | 835 | 821 | 793 | 4.3 | 17.4 | 71.2 |
+| `p9` | 355 | 336 | 301 | 22.6 | 94.0 | 406.1 |
+| `p45` | 245 | 235 | 217 | 48.4 | 199.1 | 841.7 |
+| `r357` | 414 | 390 | 346 | 16.5 | 68.7 | 299.3 |
 
 ### Damage
 
@@ -189,8 +240,8 @@ One projectile damages a player at most once, at the hitbox with the highest fac
 
 ### Penetration
 
-1. At a surface hit, cast back from up to 0.6 m deeper to find the exit point. Thickness `d` in millimetres.
-2. `cost = d · resistance`. If `cost ≥ remaining penetration`, the projectile stops.
+1. At a surface hit, collect all solids on the ray within 0.6 m behind the entry that touch or overlap the previous one (gap below 1 mm). They count as one wall. Exit = the last back face. If the wall is thicker than 0.6 m, the projectile stops.
+2. `cost` = sum of `thickness in mm · resistance` over these solids; overlapping parts count once, for the solid that was entered first. If `cost ≥ remaining penetration`, the projectile stops.
 3. Otherwise continue from the exit: remaining penetration −= cost; `speed ·= sqrt(1 − cost / initial penetration)`; direction changes by a random angle up to the surface's deviation.
 
 | Surface | Resistance per mm | Deviation ° | Impact effect | Footstep set | Loudness factor of steps |
@@ -210,6 +261,20 @@ One projectile damages a player at most once, at the hitbox with the highest fac
 | `flesh` | 0.4 | 3 | blood | — | — |
 
 A body counts as 250 mm of `flesh` for chest, abdomen and pelvis, and 120 mm for all other zones.
+
+Direction after a wall: angle `= deviation · sqrt(u0)`, around the old direction by `2π · u1`, stream `PENETRATION`. A door leaf is a wall of 40 mm `wood`. A body that takes no damage because of the friendly fire rule stops or slows a projectile like any other.
+
+Expected at a wall of 100 mm, entered at right angles at the muzzle speed:
+
+| Surface | Passes for |
+|---|---|
+| `concrete`, `brick`, `tile`, `metal_sheet`, `metal`, `dirt` | None |
+| `wood` (cost 100) | `ak762`, `dmr762`, `bolt762` |
+| `plastic` (80) | the same and `ar556` |
+| `flesh` (40) | the same and `r357` |
+| `drywall` (30) | All except `sg12`, `smg45`, `p45` |
+| `glass`, `carpet` (20) | All except `sg12` |
+| `fabric` (10) | All |
 
 ## 5.6 Hitboxes
 
@@ -242,7 +307,7 @@ The rendered skeleton must stay within 0.08 m of head, neck, chest, abdomen and 
 | Rule | Value |
 |---|---|
 | Maximum | 100 |
-| Regeneration | Starts 6 s after the last damage, 10 per second, to 100 |
+| Regeneration | Starts 6 s after the last damage, 10 per second, to 100. With `n` = ticks since the start: health increases by 1 in every tick in which `floor(n · 10 / 64)` increases |
 | Regeneration in Bomb | None |
 | Friendly fire | Bomb: 100 %. Team Deathmatch: 0 %. Zombies: 0 %. |
 | Own grenades | Always damage the thrower |
@@ -262,9 +327,11 @@ Feedback on damage: camera impulse (4.8), a 0.25 s darkening at the screen edge 
 |---|---|
 | Carried | One in each of the two grenade slots |
 | Throw | `FIRE` pressed: ready. Released: throw at 14 m/s along the barrel direction +8° up. With `ADS` held: 6 m/s underhand. |
-| Physics | Sphere, radius 0.035 m; own integration at 64 Hz with sphere casts; restitution 0.35; tangential speed ×0.75 per bounce; stops below 0.3 m/s |
+| Start | Camera position + 0.40 m along the barrel direction; a sphere cast from the camera position shortens this in front of walls |
+| Physics | Sphere, radius 0.035 m; own integration at 64 Hz with sphere casts; restitution 0.35; tangential speed ×0.75 per bounce; stops below 0.3 m/s when it lies on a surface within 46° of up. Per tick: `v.y −= 9.81·dt`, then move by `v·dt` with at most 3 bounces. Collides with `World` and `Door`, not with Bodies and `PlayerClip` |
 | Frag damage | Rays from the grenade to head, chest and pelvis of each body within 8 m; damage × fraction of clear rays |
 | Frag and doors | Damage passes open doors only |
+| Who is hit | `frag` and `flash`: every living Body including the thrower and teammates; frag damage follows the friendly fire rule (5.7) |
 | Flash strength | `sat(1.2 − distance/12) · facing`, `facing` = 1.0 if the flash is within 60° of the view direction, 0.5 up to 100°, 0.2 beyond. 0 without line of sight. |
 | Flash duration | `4.5 s · strength`; full white for the first 35 %, then fading |
 | Flash sound | Ringing and −30 dB for the same duration |
@@ -272,4 +339,4 @@ Feedback on damage: camera impulse (4.8), a 0.25 s darkening at the screen edge 
 
 ## 5.9 Melee
 
-Sphere cast, radius 0.15 m, from the camera. Range 1.6 m. Damage 55 with a firearm, 100 with the knife. From behind (within 60° of the target's back): 100 with both.
+Sphere cast, radius 0.15 m, from the camera position along the view direction, against `World`, `Door` and hitboxes (with the shooter's `delay`, 3.5). Range 1.6 m. The first hit counts; zones do not matter. Damage 55 with a firearm, 100 with the knife. From behind (within 60° of the target's back): 100 with both.
