@@ -246,7 +246,7 @@ fn wall(
             }
         }
     }
-    bounds.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    bounds.sort_by(|a, b| a.total_cmp(b));
     bounds.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     for w in bounds.windows(2) {
         let (s0, s1) = (w[0], w[1]);
@@ -260,7 +260,7 @@ fn wall(
             .map(|(_, _, oy0, oy1)| (oy0.max(y0), oy1.min(y1)))
             .filter(|(lo, hi)| hi - lo > 1e-9)
             .collect();
-        holes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        holes.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for h in holes {
             match merged.last_mut() {

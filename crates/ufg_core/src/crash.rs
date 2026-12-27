@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::panic;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Renderer-provided lines for the crash file.
@@ -21,12 +22,26 @@ pub struct CrashInfo {
     pub settings: String,
 }
 
+/// What the next crash file says about GPU and settings.
+static INFO: Mutex<Option<CrashInfo>> = Mutex::new(None);
+
+/// Replace the GPU and settings lines. The client calls this once the GPU is
+/// known, which is after the hook is installed.
+pub fn set_info(info: CrashInfo) {
+    if let Ok(mut slot) = INFO.lock() {
+        *slot = Some(info);
+    }
+}
+
 /// Install the panic hook: write the crash file, then abort.
 pub fn install_hook(data_dir: &Path, info: CrashInfo) {
+    set_info(info);
     let dir = data_dir.to_path_buf();
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |panic_info| {
-        let _ = write_crash_file(&dir, &info, panic_info);
+        // `try_lock`: the panicking thread may hold the lock.
+        let info = INFO.try_lock().ok().and_then(|i| i.clone());
+        let _ = write_crash_file(&dir, &info.unwrap_or_default(), panic_info);
         previous(panic_info);
         // The spec says the process aborts after the file is written.
         std::process::abort()

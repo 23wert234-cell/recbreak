@@ -1,5 +1,7 @@
 //! Every value copied from the spec tables in `docs/spec/12-maps.md` is
 //! compared against the layout files, cell by cell (AGENTS.md rule).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use ufg_core::data;
 
 const SPEC: &str = include_str!("../../../docs/spec/12-maps.md");

@@ -3,6 +3,8 @@
 //! compared against the code (AGENTS.md rule). The "Done when" column is
 //! proven here: round-trip error below one unit, same random sequence on both
 //! systems.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use ufg_core::{ids, math, quant, rng, tick};
 
 const ARCH: &str = include_str!("../../../docs/spec/01-architecture.md");

@@ -1,5 +1,6 @@
 //! MAP-03 — map.bin writer and loader (SPEC.md 2.4).
 //! Done when: server loads depot below 200 ms.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Instant;
 
@@ -14,7 +15,7 @@ fn round_trip_all_five_maps() {
         let layout = ufg_map::load(id).unwrap();
         assert!(validate(&layout).is_ok(), "{id} layout invalid");
         let bin = mapbin::from_layout(&layout);
-        let bytes = mapbin::encode(&bin);
+        let bytes = mapbin::encode(&bin).unwrap();
         let decoded = mapbin::decode(&bytes).unwrap();
         assert_eq!(decoded, bin, "{id} round trip differs");
     }
@@ -26,7 +27,7 @@ fn version_matches_the_spec() {
         let layout = ufg_map::load(id).unwrap();
         let bin = mapbin::from_layout(&layout);
         assert_eq!(bin.version, VERSION);
-        let bytes = mapbin::encode(&bin);
+        let bytes = mapbin::encode(&bin).unwrap();
         let decoded = mapbin::decode(&bytes).unwrap();
         assert_eq!(decoded.version, VERSION, "{id}");
     }
@@ -36,7 +37,7 @@ fn version_matches_the_spec() {
 fn server_loads_depot_below_200_ms() {
     let layout = ufg_map::load("depot").unwrap();
     let bin = mapbin::from_layout(&layout);
-    let bytes = mapbin::encode(&bin);
+    let bytes = mapbin::encode(&bin).unwrap();
 
     let start = Instant::now();
     let decoded = mapbin::decode(&bytes).unwrap();

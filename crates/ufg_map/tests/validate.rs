@@ -1,4 +1,6 @@
 //! MAP-01 — the validator over every map and each 12.1 rule (SPEC.md 12).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::fs;
 use std::path::Path;
 use ufg_map::{

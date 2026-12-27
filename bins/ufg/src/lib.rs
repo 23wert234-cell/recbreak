@@ -6,8 +6,12 @@
 //! reaches an empty main menu.
 #![forbid(unsafe_code)]
 
+use std::time::{Duration, Instant};
+
 use bevy::prelude::*;
+use bevy::render::renderer::RenderAdapterInfo;
 use bevy::state::app::StatesPlugin;
+use bevy::window::WindowResizeConstraints;
 use thiserror::Error;
 
 /// SPEC.md 1.8 app states, in spec order.
@@ -139,6 +143,94 @@ fn toggle_scoreboard(
     }
 }
 
+/// SPEC.md 1.8: main window until settings exist (UI-03).
+pub fn main_window() -> Window {
+    Window {
+        title: ufg_ui::text("game.title").to_owned(),
+        resolution: (1280, 720).into(),
+        resize_constraints: WindowResizeConstraints {
+            min_width: 960.0,
+            min_height: 540.0,
+            ..default()
+        },
+        ..default()
+    }
+}
+
+/// SPEC.md 1.8: clear colour `#0B0D0C`.
+pub const CLEAR_COLOR: Color = Color::srgb(11.0 / 255.0, 13.0 / 255.0, 12.0 / 255.0);
+
+/// `MainMenu` before UI-04 shows the clear colour only (SPEC.md 1.8). A
+/// window without a camera is never cleared.
+fn spawn_menu_camera(mut commands: Commands) {
+    commands.spawn((Camera3d::default(), DespawnOnExit(AppState::MainMenu)));
+}
+
+/// The parts of the client that need a window and a GPU.
+pub fn install_window_parts(app: &mut App) -> &mut App {
+    app.insert_resource(ClearColor(CLEAR_COLOR))
+        .add_systems(OnEnter(AppState::MainMenu), spawn_menu_camera)
+        .add_systems(Startup, crash_file_gpu)
+}
+
+/// SPEC.md 1.11: crash files name the GPU.
+fn crash_file_gpu(gpu: Option<Res<RenderAdapterInfo>>) {
+    if let Some(gpu) = gpu {
+        ufg_core::crash::set_info(ufg_core::crash::CrashInfo {
+            gpu: format!("{} ({}, {:?})", gpu.name, gpu.driver_info, gpu.backend),
+            settings: String::new(),
+        });
+    }
+}
+
+/// SPEC.md 1.13 `--smoke-test`: `Boot` must end within this time.
+pub const SMOKE_BOOT_LIMIT: Duration = Duration::from_secs(60);
+
+/// SPEC.md 1.13 `--smoke-test <seconds>`.
+#[derive(Resource)]
+pub struct SmokeTest {
+    /// Time to stay in the first state after `Boot`.
+    pub stay: Duration,
+    started: Instant,
+    boot_ended: Option<Instant>,
+}
+
+impl SmokeTest {
+    /// A test that starts now.
+    pub fn new(stay: Duration) -> Self {
+        Self {
+            stay,
+            started: Instant::now(),
+            boot_ended: None,
+        }
+    }
+}
+
+/// Ends the App with 0 after `stay`, or with 5 when `Boot` does not end or a
+/// message with level `error` was logged.
+pub fn run_smoke_test(
+    mut test: ResMut<SmokeTest>,
+    state: Res<State<AppState>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if test.boot_ended.is_none() && *state.get() != AppState::Boot {
+        test.boot_ended = Some(Instant::now());
+    }
+    let done = match test.boot_ended {
+        Some(at) => at.elapsed() >= test.stay,
+        None => test.started.elapsed() >= SMOKE_BOOT_LIMIT,
+    };
+    if done {
+        let errors = ufg_core::log::error_count();
+        info!("smoke test: state {:?}, {errors} errors", state.get());
+        exit.write(if test.boot_ended.is_some() && errors == 0 {
+            AppExit::Success
+        } else {
+            AppExit::from_code(ufg_core::exit::EXIT_SMOKE_TEST as u8)
+        });
+    }
+}
+
 /// `Boot` leaves as soon as the shell starts (SPEC.md 1.8: it leaves when
 /// core assets are loaded — none exist yet, so it leaves immediately).
 fn enter_main_menu(mut next: ResMut<NextState<AppState>>) {
@@ -149,8 +241,11 @@ fn enter_main_menu(mut next: ResMut<NextState<AppState>>) {
 /// overlays and the development console. Works with any plugin set, including
 /// [`ufg_testkit`]'s headless app.
 pub fn install_shell(app: &mut App) -> &mut App {
-    app.add_plugins(StatesPlugin)
-        .init_resource::<ConsoleOpen>()
+    // `DefaultPlugins` already contains `StatesPlugin`; adding it twice panics.
+    if !app.is_plugin_added::<StatesPlugin>() {
+        app.add_plugins(StatesPlugin);
+    }
+    app.init_resource::<ConsoleOpen>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_state::<OverlayState>()
         .insert_state(AppState::Boot)

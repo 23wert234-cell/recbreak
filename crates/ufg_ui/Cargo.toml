@@ -4,13 +4,16 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ufg_core = { workspace = true }
 ufg_map = { workspace = true }
 ufg_sim = { workspace = true }
 ufg_modes = { workspace = true }
 ufg_net = { workspace = true }
-bevy = { workspace = true, features = ["multi_threaded","async_executor","bevy_state","bevy_asset","bevy_animation","gltf_animation","bevy_gltf","bevy_pbr","bevy_core_pipeline","bevy_anti_alias","bevy_post_process","bevy_light","bevy_ui","bevy_ui_render","bevy_ui_widgets","bevy_text","bevy_window","bevy_winit","bevy_gilrs","bevy_scene","tonemapping_luts","ktx2","zstd_rust","x11","wayland"] }
+bevy = { workspace = true, features = ["multi_threaded","async_executor","bevy_state","bevy_asset","bevy_animation","gltf_animation","bevy_gltf","bevy_pbr","bevy_core_pipeline","bevy_anti_alias","bevy_post_process","bevy_light","bevy_ui","bevy_ui_render","bevy_ui_widgets","ui_picking","bevy_gizmos_render","bevy_text","bevy_window","bevy_winit","bevy_gilrs","bevy_scene","tonemapping_luts","ktx2","zstd_rust","x11","wayland"] }
 serde = { workspace = true }
 ron = { workspace = true }
 postcard = { workspace = true }

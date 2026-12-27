@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ufg_core = { workspace = true }
 ufg_map = { workspace = true }
@@ -32,6 +35,8 @@ bevy = { workspace = true, features = [
     "bevy_ui",
     "bevy_ui_render",
     "bevy_ui_widgets",
+    "ui_picking",
+    "bevy_gizmos_render",
     "bevy_text",
     "bevy_window",
     "bevy_winit",

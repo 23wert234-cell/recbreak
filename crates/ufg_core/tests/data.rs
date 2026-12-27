@@ -1,5 +1,7 @@
 //! SPEC.md 2.3 done-when: every data file loads and validates; a broken
 //! range reports the file, the line and the rule.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use ufg_core::data;
 
 #[test]

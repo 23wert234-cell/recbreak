@@ -86,6 +86,14 @@ mimalloc = { version = "=3.7.3" }
 divan = { version = "=0.1.21" }
 insta = { version = "=1.49.0" }
 
+# SPEC.md 1.10 — no code outside tests may crash on purpose.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+
 # SPEC.md 1.4 — build profiles.
 [profile.dev]
 opt-level = 1

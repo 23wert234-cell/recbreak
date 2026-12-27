@@ -233,9 +233,9 @@ fn markers_from_layout(l: &Layout) -> Vec<Marker> {
 }
 
 /// Serialise a MapBin: postcard, then zstd level 19 (SPEC.md 2.4).
-pub fn encode(m: &MapBin) -> Vec<u8> {
-    let bytes = postcard::to_stdvec(m).expect("postcard encode");
-    zstd::bulk::compress(&bytes, ZSTD_LEVEL).expect("zstd compress")
+pub fn encode(m: &MapBin) -> Result<Vec<u8>, String> {
+    let bytes = postcard::to_stdvec(m).map_err(|e| format!("postcard encode: {e}"))?;
+    zstd::bulk::compress(&bytes, ZSTD_LEVEL).map_err(|e| format!("zstd compress: {e}"))
 }
 
 /// Deserialise a map.bin file: zstd decompress, then postcard.

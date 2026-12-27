@@ -2,6 +2,7 @@
 //! registry (SPEC.md 2.1) and the text keys (SPEC.md 13.6). Done when: a
 //! missing entry makes CI fail — tested here by running the check against
 //! a temporary `assets_src/` with a file and no entry.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

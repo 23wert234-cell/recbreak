@@ -1,0 +1,4 @@
+# SPEC.md 1.10 — tests may use unwrap, expect and panic.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

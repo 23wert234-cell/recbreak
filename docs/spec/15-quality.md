@@ -66,7 +66,7 @@ GitHub Actions, on every pull request and on `main`.
 | Job | System | Steps |
 |---|---|---|
 | `lint` | ubuntu-24.04 | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `xtask lint-deps`, `xtask lint-assets`, `cargo deny check` |
-| `test-linux` | ubuntu-24.04 | Install `pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers`; `xtask placeholders`; `cargo nextest run --workspace` |
+| `test-linux` | ubuntu-24.04 | Install `pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers`; `xtask placeholders`; `cargo nextest run --workspace`; then the real game: `xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10` must exit with code 0 |
 | `test-windows` | windows-2025 | `xtask placeholders`; `cargo nextest run --workspace` without image tests |
 | `server-size` | ubuntu-24.04 | `cargo tree -p ufg-server` check (1.2) |
 | `bench-server` | ubuntu-24.04 | `bench_server`; fails above 2 × the limit in 3.9 |
@@ -95,3 +95,15 @@ GitHub Actions, on every pull request and on `main`.
 - 2-hour match rotation with 16 bots: no crash, memory growth below 50 MB.
 - 1-hour session with 8 humans on a dedicated server with at least one integrated-graphics client: no crash, no desynchronised match state.
 - No open issue with the label `blocker`.
+
+## 15.7 Rules for tests
+
+| Rule | Reason |
+|---|---|
+| Expected values come from this specification, never from the output of the code | A test that repeats the code's own result cannot fail |
+| Every "Done when" of chapter 16 has at least one test that fails when the feature is removed | Proves the task |
+| A test uses the same functions and data as the game. No second implementation only for tests | Tests must not pass while the game is broken |
+| Every data file is read by the code that uses it in the game, in at least one test | Finds files that cannot be parsed |
+| A task that changes the client passes `ufg --smoke-test 10` with the feature active in the first state after `Boot`, or in `InMatch` once `--map` exists | Headless tests do not find missing plugins or features |
+| A visual result that no test can judge is listed under "NOT VERIFIED" in the pull request | Honest status |
+| A test never depends on the time a machine needs. Time limits are checked by the benchmark (15.2) only. Exception: a limit written in chapter 16, with 5 times the limit in CI | No random failures |
