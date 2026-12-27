@@ -1,6 +1,6 @@
 //! `xtask greybox` — greybox geometry built from a layout file (SPEC.md 12,
-//! 12.8). The layout is loaded through `ufg_map::load`, `ufg_map::geometry::
-//! build` produces the solids, portals and doors, `ufg_map::geometry::check`
+//! 12.8). The layout is loaded through `crate::load`, `crate::geometry::
+//! build` produces the solids, portals and doors, `crate::geometry::check`
 //! must return no violations, and the result is written as a `.glb`: one mesh
 //! per room and surface named `<room>__<surface>`, plus one mesh per door
 //! leaf (`door_<id>_0`, and `door_<id>_1` for two-leaf doors), closed, with
@@ -8,7 +8,7 @@
 //! not in the file.
 #![forbid(unsafe_code)]
 
-use ufg_map::mapbin::{Axis, Part, Shape, Solid};
+use crate::mapbin::{Axis, Part, Shape, Solid};
 
 /// The greybox result: the GLB bytes and the mesh names it contains.
 pub struct Greybox {
@@ -32,10 +32,10 @@ struct MeshBuf {
 /// Builds the greybox for `id`. Fails on an unknown map, a build error or any
 /// `geometry::check` violation.
 pub fn build(id: &str) -> Result<Greybox, String> {
-    let layout = ufg_map::load(id).map_err(|e| format!("load {id}: {e}"))?;
-    let geometry = ufg_map::geometry::build(&layout)
+    let layout = crate::load(id).map_err(|e| format!("load {id}: {e}"))?;
+    let geometry = crate::geometry::build(&layout)
         .map_err(|errors| format!("build {id}: {}", errors.join("; ")))?;
-    let violations = ufg_map::geometry::check(&layout, &geometry);
+    let violations = crate::geometry::check(&layout, &geometry);
     if !violations.is_empty() {
         return Err(format!(
             "check {id}: {} violation(s): {}",
@@ -68,7 +68,7 @@ pub fn build(id: &str) -> Result<Greybox, String> {
             .get(*room as usize)
             .map(|r| r.id.as_str())
             .unwrap_or("room");
-        let surface_name = ufg_map::SURFACES
+        let surface_name = crate::SURFACES
             .get(*surface as usize)
             .copied()
             .unwrap_or("unknown");
@@ -161,7 +161,7 @@ pub fn build(id: &str) -> Result<Greybox, String> {
 /// hinge). `leaf` 0 hinges at the end with the lower coordinate, `leaf` 1 at
 /// the higher end, growing back towards the middle.
 fn leaf_box(
-    door: &ufg_map::mapbin::DoorBin,
+    door: &crate::mapbin::DoorBin,
     leaf: usize,
     half: f32,
 ) -> ([f32; 3], [f32; 3], [f32; 3]) {
@@ -255,7 +255,7 @@ fn push_box(min: [f32; 3], max: [f32; 3], translation: [f32; 3], out: &mut MeshB
 /// A wedge: bottom face at `min[1]`, the high side at `max[1]`, the opposite
 /// side tapering to zero height. `high` names the side that carries the full
 /// height.
-fn push_wedge(min: [f32; 3], max: [f32; 3], high: ufg_map::mapbin::Side, out: &mut MeshBuf) {
+fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut MeshBuf) {
     let x0 = min[0];
     let y0 = min[1];
     let z0 = min[2];
@@ -276,7 +276,7 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: ufg_map::mapbin::Side, out: &m
     // High-side vertical face and the slope down to the low edge, plus the
     // two end triangles.
     match high {
-        ufg_map::mapbin::Side::North => {
+        crate::mapbin::Side::North => {
             push_quad(
                 [x0, y0, z0],
                 [x1, y0, z0],
@@ -310,7 +310,7 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: ufg_map::mapbin::Side, out: &m
                 out,
             );
         }
-        ufg_map::mapbin::Side::South => {
+        crate::mapbin::Side::South => {
             push_quad(
                 [x1, y0, z1],
                 [x0, y0, z1],
@@ -344,7 +344,7 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: ufg_map::mapbin::Side, out: &m
                 out,
             );
         }
-        ufg_map::mapbin::Side::West => {
+        crate::mapbin::Side::West => {
             push_quad(
                 [x0, y0, z1],
                 [x0, y0, z0],
@@ -378,7 +378,7 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: ufg_map::mapbin::Side, out: &m
                 out,
             );
         }
-        ufg_map::mapbin::Side::East => {
+        crate::mapbin::Side::East => {
             push_quad(
                 [x1, y0, z0],
                 [x1, y0, z1],

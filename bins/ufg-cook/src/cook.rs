@@ -234,10 +234,36 @@ fn map_steps(
         let layout = data_dir.join("maps").join(format!("{name}.layout.ron"));
         steps.push(Step {
             key: format!("map/{name}/export"),
-            inputs: vec![layout, materials.clone()],
+            inputs: vec![layout.clone(), materials.clone()],
             settings: settings(quality),
             output: out.join("maps").join(format!("{name}.layout.ron")),
             run: Box::new(|combined| Ok(combined.to_vec())),
+        });
+        // SPEC.md 2.4: the cooked map file, and the 12.8 greybox .glb.
+        let bin_name = name.clone();
+        steps.push(Step {
+            key: format!("map/{name}/map.bin"),
+            inputs: vec![layout.clone(), materials.clone()],
+            settings: settings(quality),
+            output: out.join("maps").join(&name).join("map.bin"),
+            run: Box::new(move |_| {
+                let layout = ufg_map::load(&bin_name).map_err(|e| format!("load: {e}"))?;
+                let map = ufg_map::mapbin::from_layout(&layout)
+                    .map_err(|e| format!("from_layout: {e:?}"))?;
+                ufg_map::mapbin::encode(&map)
+            }),
+        });
+        let glb_name = name.clone();
+        steps.push(Step {
+            key: format!("map/{name}/rooms.glb"),
+            inputs: vec![layout.clone(), materials.clone()],
+            settings: settings(quality),
+            output: out.join("maps").join(&name).join("rooms.glb"),
+            run: Box::new(move |_| {
+                let greybox =
+                    ufg_map::greybox::build(&glb_name).map_err(|e| format!("greybox: {e}"))?;
+                Ok(greybox.glb)
+            }),
         });
     }
     Ok(())

@@ -21,6 +21,9 @@ const ZSTD_LEVEL: i32 = 19;
 /// Decompressed size cap (SPEC.md 2.4).
 const MAX_DECOMPRESSED_HINT: usize = 64 * 1024 * 1024;
 
+/// "No value" u8 for index fields (SPEC.md 1.12).
+const NO_VALUE: u8 = 255;
+
 /// The wall plane axis of a door (SPEC.md 12).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
 pub enum Axis {
@@ -219,7 +222,7 @@ pub fn from_layout(l: &Layout) -> Result<MapBin, Vec<String>> {
             .iter()
             .position(|r| r.id == id)
             .map(|i| i as u8)
-            .unwrap_or(255)
+            .unwrap_or(NO_VALUE)
     };
     let rooms: Vec<RoomBin> = l
         .rooms
@@ -348,11 +351,24 @@ fn markers_from_layout(l: &Layout, room_idx: &dyn Fn(&str) -> u8) -> Vec<Marker>
             room: ri,
             kind: o.kind.clone(),
             payload: o.payload.clone(),
-            pos: [o.x as f32, floor, o.z as f32],
+            // SPEC.md 12.4: the centre of the object on the wall, at the
+            // height above the floor its kind gives.
+            pos: [o.x as f32, floor + object_height(&o.kind), o.z as f32],
         });
     }
     let _ = m.player_spawn;
     markers
+}
+
+/// The height of an object origin above the room floor (SPEC.md 12.4).
+fn object_height(kind: &str) -> f32 {
+    match kind {
+        "wall_weapon" => 1.4,
+        "power_switch" => 1.3,
+        "medical_station" => 1.2,
+        // ammo_crate, workbench and anything else sit on the floor.
+        _ => 0.0,
+    }
 }
 
 /// A point 1.0 m outside the wall plane the entry stands on.
@@ -375,11 +391,117 @@ pub fn encode(m: &MapBin) -> Result<Vec<u8>, String> {
     zstd::bulk::compress(&bytes, ZSTD_LEVEL).map_err(|e| format!("zstd compress: {e}"))
 }
 
-/// Deserialise a map.bin file: zstd decompress, then postcard. A wrong
-/// version or a damaged file is an error naming the file, never a panic
-/// (SPEC.md 2.4).
+/// Deserialise a map.bin file: check the file size, zstd decompress, then
+/// postcard. A wrong version, a wrong data hash, a damaged file or an
+/// unknown index is an error naming the file and the reason, never a
+/// panic (SPEC.md 2.4). Every index in the file is checked once.
 pub fn decode(bytes: &[u8]) -> Result<MapBin, String> {
+    if bytes.len() > MAX_DECOMPRESSED_HINT {
+        return Err(format!(
+            "map.bin: file larger than {} MiB",
+            MAX_DECOMPRESSED_HINT / (1024 * 1024)
+        ));
+    }
     let bytes = zstd::bulk::decompress(bytes, MAX_DECOMPRESSED_HINT)
         .map_err(|e| format!("map.bin: zstd decompress: {e}"))?;
-    postcard::from_bytes(&bytes).map_err(|e| format!("map.bin: postcard decode: {e}"))
+    let map: MapBin =
+        postcard::from_bytes(&bytes).map_err(|e| format!("map.bin: postcard decode: {e}"))?;
+    check(&map)?;
+    Ok(map)
+}
+
+/// Validate the decoded file (SPEC.md 2.4): version, data hash and every
+/// index in every field, each checked once.
+fn check(m: &MapBin) -> Result<(), String> {
+    if m.version != VERSION {
+        return Err(format!(
+            "map.bin: version {} but the file format is {VERSION}",
+            m.version
+        ));
+    }
+    if m.data_hash != ufg_core::data::data_hash() {
+        return Err("map.bin: data hash does not match the layout files".to_owned());
+    }
+    let rooms = m.rooms.len();
+    let portals = m.portals.len();
+    let doors = m.doors.len();
+    for (i, p) in m.portals.iter().enumerate() {
+        if p.a as usize >= rooms {
+            return Err(format!(
+                "map.bin: portal {i} room index {} out of range",
+                p.a
+            ));
+        }
+        if p.b as usize >= rooms {
+            return Err(format!(
+                "map.bin: portal {i} room index {} out of range",
+                p.b
+            ));
+        }
+        if let PortalKind::Leaf { door } = p.kind
+            && door as usize >= doors
+        {
+            return Err(format!(
+                "map.bin: portal {i} door index {} out of range",
+                door
+            ));
+        }
+    }
+    for (i, d) in m.doors.iter().enumerate() {
+        if d.portal != NO_VALUE && d.portal as usize >= portals {
+            return Err(format!(
+                "map.bin: door {i} portal index {} out of range",
+                d.portal
+            ));
+        }
+    }
+    for (i, s) in m.colliders.iter().enumerate() {
+        if s.room as usize >= rooms {
+            return Err(format!(
+                "map.bin: collider {i} room index {} out of range",
+                s.room
+            ));
+        }
+    }
+    for (i, s) in m.spawns.iter().enumerate() {
+        if s.room as usize >= rooms {
+            return Err(format!(
+                "map.bin: spawn {i} room index {} out of range",
+                s.room
+            ));
+        }
+    }
+    for (i, t) in m.tactical_points.iter().enumerate() {
+        if t.room as usize >= rooms {
+            return Err(format!(
+                "map.bin: tactical point {i} room index {} out of range",
+                t.room
+            ));
+        }
+    }
+    for (i, marker) in m.markers.iter().enumerate() {
+        let room = match marker {
+            Marker::BombAttackSpawn { room } => *room,
+            Marker::BombDefenceSpawn { room } => *room,
+            Marker::BombSite { room, .. } => *room,
+            Marker::TeamSpawn { room, .. } => *room,
+            Marker::ZombieEntry { room, .. } => *room,
+            Marker::Object { room, .. } => *room,
+        };
+        if room as usize >= rooms {
+            return Err(format!(
+                "map.bin: marker {i} room index {} out of range",
+                room
+            ));
+        }
+    }
+    for (i, mesh) in m.meshes.iter().enumerate() {
+        if mesh.room as usize >= rooms {
+            return Err(format!(
+                "map.bin: mesh {i} room index {} out of range",
+                mesh.room
+            ));
+        }
+    }
+    Ok(())
 }
