@@ -52,8 +52,9 @@ fn directories_match_spec_1_11_table() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn linux_directories_follow_xdg() {
-    // Linux CI job; the windows paths are covered by the spec table above.
+    // Linux CI job only; the windows paths are gated below.
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", "/tmp/ufg-cfg");
         std::env::set_var("XDG_DATA_HOME", "/tmp/ufg-data");
@@ -68,6 +69,17 @@ fn linux_directories_follow_xdg() {
     let home = std::env::var_os("HOME").expect("HOME in CI");
     assert!(dirs::settings_dir().starts_with(Path::new(&home)));
     assert!(dirs::data_dir().starts_with(Path::new(&home)));
+}
+
+/// Windows paths from the spec table, checked against the environment the
+/// code actually reads (`%APPDATA%`, `%LOCALAPPDATA%`).
+#[test]
+#[cfg(windows)]
+fn windows_directories_follow_appdata() {
+    let appdata = std::env::var_os("APPDATA").expect("APPDATA in CI");
+    let localappdata = std::env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA in CI");
+    assert_eq!(dirs::settings_dir(), Path::new(&appdata).join("ufg"));
+    assert_eq!(dirs::data_dir(), Path::new(&localappdata).join("ufg"));
 }
 
 #[test]
