@@ -79,9 +79,11 @@ fn colliders_and_portals_cover_every_room_and_door() {
             layout.rooms.len() * 5,
             "{id} collider count"
         );
-        // One portal per door.
-        assert_eq!(bin.portals.len(), layout.doors.len(), "{id} portal count");
-        for (p, d) in bin.portals.iter().zip(&layout.doors) {
+        // One portal per door, except same-room doors (12.6: they stand
+        // in a free wall and create no portal).
+        let doors: Vec<_> = layout.doors.iter().filter(|d| d.a != d.b).collect();
+        assert_eq!(bin.portals.len(), doors.len(), "{id} portal count");
+        for (p, d) in bin.portals.iter().zip(&doors) {
             assert_eq!(
                 (p.a.as_str(), p.b.as_str(), p.id.as_str()),
                 (d.a.as_str(), d.b.as_str(), d.id.as_str())

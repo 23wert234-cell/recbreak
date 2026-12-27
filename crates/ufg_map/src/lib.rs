@@ -108,6 +108,19 @@ fn door_errors(l: &Layout, d: &Door, errors: &mut Vec<String>) {
             return;
         }
     };
+    if d.a == d.b {
+        // 12.6: a door between a room and itself stands in a free wall.
+        // There is no shared wall to sit on and no overlap to fit into,
+        // so only the height check applies.
+        let height = door_height(d.width);
+        if d.y < a.y[0] || d.y + height > a.y[1] {
+            errors.push(format!(
+                "door {}: floor {} with height {} does not fit room {} ({}..{})",
+                d.id, d.y, height, a.id, a.y[0], a.y[1]
+            ));
+        }
+        return;
+    }
     let on_boundary = (lo[1] == d.wall && hi[0] == d.wall) || (lo[0] == d.wall && hi[1] == d.wall);
     if !on_boundary {
         errors.push(format!(

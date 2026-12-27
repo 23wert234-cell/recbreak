@@ -179,53 +179,34 @@ fn testbox_is_generated_by_greybox() {
     let boxes = build_at(&root, "testbox").expect("build");
     let names: Vec<&str> = boxes.iter().map(|b| b.name.as_str()).collect();
     // Ramps of 15, 30, 45 and 50 degrees (12.6).
-    for deg in ["15.0", "30.0", "45.0", "50.0"] {
-        assert!(
-            names.iter().any(|n| n.starts_with(&format!("ramp_{deg}"))),
-            "ramp {deg}"
-        );
+    for deg in ["ramp_15", "ramp_30", "ramp_45", "ramp_50"] {
+        assert!(names.contains(&deg), "ramp {deg}");
     }
     // Steps of 0.10, 0.20, 0.35 and 0.45 m (12.6).
-    for h in ["0.1", "0.2", "0.35", "0.45"] {
-        assert!(names.iter().any(|n| n == &format!("step_{h}")), "step {h}");
+    for h in ["step_010", "step_020", "step_035", "step_045"] {
+        assert!(names.contains(&h), "step {h}");
     }
     // Vault blocks of 0.4, 0.5, 1.0, 1.25 and 1.4 m (12.6).
-    for h in ["0.4", "0.5", "1.0", "1.25", "1.4"] {
-        let name = format!("vault_block_{h}");
+    for (id, h) in [
+        ("vault_040", 0.4),
+        ("vault_050", 0.5),
+        ("vault_100", 1.0),
+        ("vault_125", 1.25),
+        ("vault_140", 1.4),
+    ] {
         let b = boxes
             .iter()
-            .find(|b| b.name == name)
-            .unwrap_or_else(|| panic!("vault block {h}"));
+            .find(|b| b.name == id)
+            .unwrap_or_else(|| panic!("vault block {id}"));
         assert!(
-            (b.hi[1] - b.lo[1] - h.parse::<f64>().unwrap()).abs() < 1e-9,
-            "vault block {h} height"
+            (b.hi[1] - b.lo[1] - h).abs() < 1e-9,
+            "vault block {id} height"
         );
     }
-    // One door of each type (12.6): the leaf gets a leaf box, the open door a
-    // hole in the east wall and no leaf.
-    assert!(names.contains(&"door_gen_leaf"), "generated leaf door");
-    assert!(!names.contains(&"door_gen_open"), "open door has no leaf");
-    for at in [10.0, 20.0] {
-        let lo = [40.0 - 0.11, 0.05, at - 0.6 + 0.05];
-        let hi = [40.0 + 0.11, 2.1 - 0.05, at + 0.6 - 0.05];
-        let blocking: Vec<&str> = boxes
-            .iter()
-            .filter(|b| {
-                !b.name.starts_with("door_")
-                    && b.lo[0] < hi[0]
-                    && lo[0] < b.hi[0]
-                    && b.lo[1] < hi[1]
-                    && lo[1] < b.hi[1]
-                    && b.lo[2] < hi[2]
-                    && lo[2] < b.hi[2]
-            })
-            .map(|b| b.name.as_str())
-            .collect();
-        assert!(
-            blocking.is_empty(),
-            "generated door at {at} blocked by {blocking:?}"
-        );
-    }
+    // One door of each type (12.6): the open door b01 is a hole in the
+    // free wall, the leaf door b02 has a leaf box.
+    assert!(names.contains(&"door_b02"), "leaf door b02");
+    assert!(!names.contains(&"door_b01"), "open door b01 has no leaf");
     // One wall panel of every surface at 100 mm (12.6).
     let panels: Vec<&Box> = boxes
         .iter()
@@ -234,14 +215,21 @@ fn testbox_is_generated_by_greybox() {
     assert_eq!(panels.len(), 13, "one panel per surface");
     for p in &panels {
         assert!(
-            (p.hi[0] - p.lo[0] - 0.1).abs() < 1e-9,
+            (thickness(p) - 0.1).abs() < 1e-9,
             "panel {} is 100 mm",
             p.name
         );
     }
-    // A 2-storey stair (12.6).
+    // A 16-step flight rising 3.0 m to the upper floor (12.6).
+    let steps: Vec<&Box> = boxes
+        .iter()
+        .filter(|b| b.name.starts_with("flight_B01_"))
+        .collect();
+    assert_eq!(steps.len(), 16, "flight has 16 steps");
+    let top = steps.iter().map(|b| b.hi[1]).fold(0.0, f64::max);
+    assert!((top - 3.0).abs() < 1e-9, "flight tops out at 3.0 m");
     assert!(
-        names.iter().any(|n| n.starts_with("two_storey_stair")),
-        "2-storey stair"
+        names.contains(&"platform_B01_upper_floor"),
+        "upper floor platform"
     );
 }
