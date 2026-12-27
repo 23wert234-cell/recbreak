@@ -74,7 +74,7 @@ A mode never touches the ECS world. It reads `ModeCtx` and writes `state`, `rost
 
 | Phase | Duration |
 |---|---|
-| `Waiting` | Until one human is ready, plus 5 s |
+| `Waiting` | Until one human has sent `MapReady`, plus 5 s |
 | `Freeze` | 5 s at match start; Bomb: 8 s per round, 15 s in rounds 1 and 7. Look, switch and change loadout; no movement, no firing |
 | `Live` | Mode rule |
 | `RoundEnd` | 6 s, players can move and shoot, no score |

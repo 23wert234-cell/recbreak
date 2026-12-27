@@ -65,6 +65,14 @@ Two cameras. The world is rendered at internal resolution with a normal projecti
 | Maximum frame latency | 2 | 2 | 1 | 1 | 1 |
 | GPU memory limit | 0.7 GB | 1.2 GB | 3.0 GB | 4.0 GB | 6.0 GB |
 
+| Name in the table | Bevy value |
+|---|---|
+| FXAA low / high | `Fxaa` with `edge_threshold` and `edge_threshold_min` = `Sensitivity::Low` / `Sensitivity::High` |
+| TAA | `TemporalAntiAliasing` |
+| Ambient occlusion medium / high | `ScreenSpaceAmbientOcclusionQualityLevel::Medium` / `High` |
+| Shadow filter | `ShadowFilteringMethod` with this name |
+| Bloom, n mips | `Bloom::max_mip_dimension` = 2^(n+1), so 32, 128, 256 for 4, 6, 7 mips |
+
 ### Choosing the level at first start
 
 1. Integrated GPU: start at Very Low if the adapter name contains `UHD Graphics` or `HD Graphics`, otherwise at Low. Discrete GPU: start at Medium.
@@ -243,6 +251,26 @@ Particles use `bevy_hanabi` with fixed-capacity effects, spawned from pools at s
 | `smoke_grenade` | Smoke | 48 soft quads | 17 s | Covers the 4.5 m sphere completely at every level; factor does not apply |
 | `flash_pop` | Flash | 1 quad, 10 sparks | 0.2 s | |
 | `ambient_dust` | Always, in the camera room | 60 | 8 s | Off at VL |
+
+Shape and motion. Sizes in metres, "a → b" over the life time, colours sRGB. "Surface" = tint of the hit surface (6.6). All particles without "gravity" are slowed by `exp(−3·t)`.
+
+| ID | Size | Start speed m/s | Direction | Colour, opacity | Gravity |
+|---|---|---|---|---|---|
+| `muzzle_flash` | 0.18 | 0 | — | `#FFC68A`, 1, emissive ×20 | no |
+| `muzzle_smoke` | 0.05 → 0.25 | 0.5 to 1.5 | Barrel ±10° | `#B0B0B0`, 0.25 → 0 | no |
+| `tracer` | 0.02 × 1.5 | Projectile | Flight | `#FFD9A0`, 1, emissive ×10 | no |
+| `casing` | Cylinder 0.010 × 0.045; pistols 0.010 × 0.020; `sg12` 0.020 × 0.065 | 2.0 to 3.0 | `s_eject` +X, 20° up, ±10° | `#B08D57`, 1 | yes |
+| `dust_*` | 0.04 → 0.30 | 1.5 to 3.0 | Normal ±35° | Surface, 0.5 → 0 | no |
+| `chips_white`, `splinters`, `dirt`, `glass` | 0.008 to 0.020 | 2.0 to 5.0 | Normal ±45° | Surface, 1 | yes |
+| `sparks` | 0.004 × 0.05 | 4.0 to 9.0 | Normal ±50° | `#FFC070`, 1 → 0, emissive ×10 | yes |
+| `blood` | 0.01 → 0.06 | 1.0 to 3.0 | Along the shot ±30° | `#5A0808`, 0.8 → 0 | yes |
+| `frag` dust | 0.30 → 2.00 | 2.0 to 8.0 | Sphere | `#8A8378`, 0.7 → 0 | no |
+| `frag` sparks | 0.006 × 0.10 | 8.0 to 20.0 | Sphere | `#FFC070`, 1 → 0, emissive ×10 | yes |
+| `smoke_grenade` | 2.2 → 3.0 | 0.2 | Sphere | `#C8C8C8`, 0.95 | no |
+| `flash_pop` | 0.40, sparks 0.004 × 0.05 | 0, sparks 3.0 to 6.0 | Sphere | `#FFFFFF`, 1, emissive ×50 | sparks |
+| `ambient_dust` | 0.003 | 0.05 | Random | `#FFFFFF`, 0.3 | no |
+
+`xtask placeholders` generates the textures: `particle_soft` (64 × 64, white, opacity `(1 − r)²`), `particle_hard` (white disc), `blob_shadow` (black, opacity `(1 − r²)²`), `bullet_hole_<effect>_<0 to 3>` (64 × 64, dark disc of radius 8 pixels with a random rim, seed = variant), `scope_mask` (1024 × 1024, black outside a circle of 0.46 × height). They are final for 1.0 unless an `ART-*` task replaces them.
 
 The setting "Blood" (on, off) removes `blood` and splats.
 

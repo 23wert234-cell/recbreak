@@ -59,7 +59,21 @@ The world is a graph of rooms and portals (chapter 12). Updated for each voice e
 | Implementation | Two reverb buses (current and previous listener room), cross-faded over 0.4 s |
 | M, H, U | `ConvolutionNode` with one impulse response per class |
 | VL, L | `FreeverbNode` with room size and damping per class |
+| Values | Table below. `width` 1.0 |
+| Impulse responses | `ufg-cook sounds` generates them, no recordings: two independent channels of Gaussian noise (`Pcg32`, seed = row number), multiplied by `10^(−3·t / RT60)`, low-pass falling linearly from "Low-pass start" to "Low-pass end" over RT60, silence of the pre-delay in front, length RT60 + pre-delay, normalised to −20 dBFS RMS over the first 50 ms. `cooked/sounds/ir_<class>.wav` |
 | Send level | −12 dB; for sounds from another room the send uses that room's class at −18 dB |
+
+| Class | RT60 s | Pre-delay ms | Low-pass start Hz | Low-pass end Hz | Freeverb `room_size` | Freeverb `damping` |
+|---|---|---|---|---|---|---|
+| `small_hard` | 0.60 | 4 | 12000 | 4000 | 0.45 | 0.30 |
+| `small_soft` | 0.25 | 3 | 7000 | 1500 | 0.25 | 0.75 |
+| `medium_hard` | 1.30 | 12 | 11000 | 3000 | 0.65 | 0.30 |
+| `medium_soft` | 0.50 | 10 | 6000 | 1200 | 0.40 | 0.70 |
+| `large_hard` | 2.60 | 25 | 10000 | 2000 | 0.85 | 0.25 |
+| `large_soft` | 1.00 | 20 | 6000 | 1000 | 0.60 | 0.65 |
+| `outdoor` | 0.80 | 45 | 5000 | 800 | 0.35 | 0.60 |
+
+Mean absorption of a room = area-weighted mean of floor (`Material`), ceiling and walls (`Wall`) of the room box, without doors and cover.
 
 ## 8.5 Weapon sounds
 
