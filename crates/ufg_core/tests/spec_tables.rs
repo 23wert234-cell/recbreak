@@ -555,7 +555,7 @@ fn unknown_fields_are_errors() {
 fn materials_match_the_spec_table() {
     let materials = match data::parse_file("materials.ron", data::MATERIALS_RON) {
         Ok(data::Section::Materials(m)) => m,
-        other => panic!(
+        Ok(other) => panic!(
             "expected Materials, got {:?}",
             core::mem::discriminant(&other)
         ),
