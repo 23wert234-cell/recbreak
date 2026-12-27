@@ -22,7 +22,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo deny check
         run: |
-          curl -sL -o cargo-deny.tar.gz \
+          curl -fsSL -o cargo-deny.tar.gz \
             https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
           tar xzf cargo-deny.tar.gz
           ./cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny check
@@ -35,7 +35,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers
       - name: install nextest
         run: |
-          curl -sL -o nextest.tar.gz https://github.com/nextest/cargo-nextest/releases/download/0.9.9/cargo-nextest-0.9.9-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL -o nextest.tar.gz https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-unknown-linux-gnu.tar.gz
           tar xzf nextest.tar.gz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: cargo nextest run
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: install nextest
         run: |
-          curl -sL -o nextest.zip https://github.com/nextest/cargo-nextest/releases/download/0.9.9/cargo-nextest-0.9.9-x86_64-pc-windows-msvc.zip
+          curl -fsSL -o nextest.zip https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-pc-windows-msvc.zip
           Expand-Archive nextest.zip -DestinationPath nextest
           Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\nextest"
       # Image tests are skipped on Windows (15.4); none exist yet.
