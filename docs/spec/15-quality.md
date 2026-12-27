@@ -72,6 +72,7 @@ GitHub Actions, on every pull request and on `main`.
 | `bench-server` | ubuntu-24.04 | `bench_server`; fails above 2 × the limit in 3.9 |
 
 - CI does not download Git LFS files. Tests run on placeholders.
+- A CI job runs only the commands that exist. The task that creates a command also adds it to CI: `xtask lint-deps` in CORE-03, `xtask placeholders` in ASSET-01, `xtask lint-assets` in ASSET-03, the `bench-server` job in QA-02.
 - `cargo deny` allows the licences MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0, MPL-2.0, OFL-1.1, BSL-1.0, CDLA-Permissive-2.0. Any other licence needs a new row here.
 - `main` is protected: all jobs must pass.
 

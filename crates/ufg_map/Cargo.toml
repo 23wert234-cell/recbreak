@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 ufg_core = { workspace = true }
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "multi_threaded", "async_executor", "bevy_state", "bevy_log", "serialize"] }
+bevy = { workspace = true }
 serde = { workspace = true }
 ron = { workspace = true }
 postcard = { workspace = true }
