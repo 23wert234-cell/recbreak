@@ -21,6 +21,8 @@ jobs:
         run: cargo fmt --check
       - name: xtask lint-deps
         run: cargo run -p xtask -- lint-deps
+      - name: xtask lint-assets
+        run: cargo run -p xtask -- lint-assets
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo deny check

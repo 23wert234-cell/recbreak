@@ -1,0 +1,8 @@
+// SPEC.md 2.1 — the registry: one entry per source file in assets_src/
+// with `path`, `source_url`, `author`, `license`, `blake3`. `xtask
+// lint-assets` fails if a file here has no entry, the blake3 does not
+// match, or the licence is not CC0, OFL 1.1 (fonts) or created for this
+// project. Total size of assets_src/ at most 8 GiB.
+(
+    entries: [],
+)
