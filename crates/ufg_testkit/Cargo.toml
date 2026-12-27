@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 ufg_core = { workspace = true }
+blake3 = { workspace = true }
 ufg_map = { workspace = true }
 ufg_sim = { workspace = true }
 ufg_modes = { workspace = true }
