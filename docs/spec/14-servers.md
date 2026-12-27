@@ -8,7 +8,7 @@ Crates: `ufg_server`, binaries `ufg-server`, `ufg-master`. Tasks: `SRV-*`.
 
 | Key | Type | Default |
 |---|---|---|
-| `name` | text, 1–48 bytes | `UFG Server` |
+| `name` | text, 1–48 bytes | `Recbreak Server` |
 | `bind` | address | `0.0.0.0:27500` |
 | `public_addr` | address, optional | none; required for `auth = Master` behind NAT |
 | `auth` | `Open`, `Master` | `Open` |

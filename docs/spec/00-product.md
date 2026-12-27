@@ -26,7 +26,7 @@
 | Distribution | GitHub Releases, one archive per platform |
 | Source licence | None granted. The repository has no `LICENSE` file; only the owner adds one |
 | Internal name | `ufg`. Crates use the prefix `ufg_`, the client binary is `ufg`. |
-| Displayed title | "Untitled FPS Game", read from the string key `game.title` |
+| Displayed title | "Recbreak", read from the string key `game.title` |
 
 ## 0.3 Hardware targets
 

@@ -1,4 +1,4 @@
-# untitled-fps-game — Specification
+# Recbreak — Specification
 
 A first-person tactical shooter seen through a body-worn camera, written in Rust on Bevy 0.20. Online multiplayer with bots, five game modes, and graphics levels that start at integrated GPUs.
 
