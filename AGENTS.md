@@ -22,6 +22,31 @@ Nobody reviews your pull requests. The GitHub checks are the review.
 - If you find a bug that is not part of your work, open an issue with the label `bug`: what is wrong, where, how to fix it, which test finds it.
 - List everything you did not test under "NOT VERIFIED".
 
+## How to test
+Run these before you push. They need no monitor and no graphics card.
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p xtask -- placeholders
+cargo nextest run --workspace
+cargo deny check
+cargo build --workspace
+xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10; echo "exit $?"
+```
+
+Exit code 0 of the last command means that the real game started without an error. After any other code read `~/.local/share/ufg/ufg.log` and the newest `crash-*.txt` next to it.
+
+Picture of the game, if you can look at images:
+
+```bash
+xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --smoke-test 10 & sleep 7; import -window root /tmp/ufg.png; wait'
+```
+
+To fix a bug: first write the test from the issue and see it fail, then fix the code, then see it pass. Say in the PR that you saw both.
+
+If one of these programs is missing and you cannot install it, open an issue with the label `needs-human` that names it. Do not leave the check out.
+
 ## When you need me
 - Label the PR needs-human, explain why, leave it open and take another task that doesn't depend on it. Do this if a check still fails after 3 different fixes, if a person must look, listen or play, or if you need money, an account, a permission or a new licence.
 
