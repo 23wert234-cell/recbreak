@@ -11,6 +11,18 @@ fn run_lint_deps() -> std::process::Output {
         .expect("failed to run xtask lint-deps")
 }
 
+/// Write `text` to `path` atomically: a temp file in the same directory,
+/// then rename. Concurrent tests run cargo against this workspace while the
+/// manifest is swapped; a plain `fs::write` leaves a window where a reader
+/// sees a half-written file ("manifest is missing either a [package] or a
+/// [workspace]").
+fn write_atomic(path: impl AsRef<std::path::Path>, text: &str) {
+    let path = path.as_ref();
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text).expect("write temp manifest");
+    std::fs::rename(&tmp, path).expect("rename manifest");
+}
+
 #[test]
 fn lint_deps_enforces_the_dependency_table() {
     // 1. The current workspace passes.
@@ -46,13 +58,13 @@ fn lint_deps_enforces_the_dependency_table() {
         broken, original,
         "ufg_core manifest has no [dependencies] section"
     );
-    std::fs::write(manifest, &broken).expect("write broken manifest");
+    write_atomic(manifest, &broken);
 
     let out = run_lint_deps();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     let status = out.status.code();
 
-    std::fs::write(manifest, &original).expect("restore manifest");
+    write_atomic(manifest, &original);
 
     assert!(
         !out.status.success(),
