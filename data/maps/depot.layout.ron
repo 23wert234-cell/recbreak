@@ -22,7 +22,7 @@
         (id: "d02", a: "D01", b: "D06", axis: "z", wall: 14.0, at: 10.0, y: 0.0, width: 1.6, kind: "open", cost: None),
         (id: "d03", a: "D01", b: "D07", axis: "z", wall: 14.0, at: 4.0, y: 0.0, width: 1.2, kind: "leaf", cost: None),
         (id: "d04", a: "D02", b: "D03", axis: "x", wall: 30.0, at: 5.0, y: 0.0, width: 1.4, kind: "open", cost: None),
-        (id: "d05", a: "D02", b: "D05", axis: "z", wall: 10.0, at: 21.0, y: 0.0, width: 3.0, kind: "open", cost: None),
+        (id: "d05", a: "D02", b: "D05", axis: "z", wall: 10.0, at: 24.0, y: 0.0, width: 3.0, kind: "open", cost: None),
         (id: "d06", a: "D03", b: "D04", axis: "x", wall: 40.0, at: 3.0, y: 0.0, width: 1.2, kind: "leaf", cost: None),
         (id: "d07", a: "D03", b: "D08", axis: "z", wall: 10.0, at: 34.0, y: 0.0, width: 1.4, kind: "open", cost: None),
         (id: "d08", a: "D04", b: "D08", axis: "z", wall: 10.0, at: 44.0, y: 0.0, width: 1.4, kind: "leaf", cost: None),

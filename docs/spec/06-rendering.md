@@ -65,6 +65,14 @@ Two cameras. The world is rendered at internal resolution with a normal projecti
 | Maximum frame latency | 2 | 2 | 1 | 1 | 1 |
 | GPU memory limit | 0.7 GB | 1.2 GB | 3.0 GB | 4.0 GB | 6.0 GB |
 
+| Name in the table | Bevy value |
+|---|---|
+| FXAA low / high | `Fxaa` with `edge_threshold` and `edge_threshold_min` = `Sensitivity::Low` / `Sensitivity::High` |
+| TAA | `TemporalAntiAliasing` |
+| Ambient occlusion medium / high | `ScreenSpaceAmbientOcclusionQualityLevel::Medium` / `High` |
+| Shadow filter | `ShadowFilteringMethod` with this name |
+| Bloom, n mips | `Bloom::max_mip_dimension` = 2^(n+1), so 32, 128, 256 for 4, 6, 7 mips |
+
 ### Choosing the level at first start
 
 1. Integrated GPU: start at Very Low if the adapter name contains `UHD Graphics` or `HD Graphics`, otherwise at Low. Discrete GPU: start at Medium.
@@ -126,6 +134,8 @@ The setting `lens_strength` (0 to 1, default 1) scales fringe, sharpening, chrom
 
 Projection from a world position to the window, used by on-screen markers: transform with the `WorldCamera` matrix to source coordinates `s`, then `q = |s|`, `r = (sqrt(1 + q²) − 1) / (q · A)`, `p = s / q · r`. For `q < 0.0001`: `p = s / (2A)`. Points behind the camera are not drawn.
 
+REN-01 shows the world image unchanged in `LensCamera`; REN-02 adds the projection; REN-11 adds the effects.
+
 ## 6.4 Sensor
 
 | Value | Number |
@@ -152,6 +162,17 @@ Projection from a world position to the window, used by on-screen markers: trans
 | Flashlight | Spot light | Spot light |
 | Explosion | Point light, 0.12 s | Point light |
 
+**Until REN-07 there is no baked light.** The client then uses exactly this, at every quality level:
+
+| Temporary light | Value |
+|---|---|
+| `GlobalAmbientLight` | White, brightness 300 |
+| One `DirectionalLight` | White, illuminance 1500, no shadows, shining from azimuth 210° and elevation 60° |
+| Camera exposure | Bevy default (`Exposure::default()`), no auto exposure |
+| Tone mapping | `AgX` |
+
+REN-07 removes these lights in every map that has baked files.
+
 | Dynamic light | Value |
 |---|---|
 | Muzzle flash | 35 ms, 40 000 lm, 3000 K, range 12 m, no shadow; `smg9`, `p9`, `p45` 60 % of that |
@@ -173,6 +194,34 @@ Characters cast a blob shadow on the ground at every level: a quad of 0.9 m with
 | `BulletHole` | Bullet holes | Alpha-blended quad 1 mm above the surface, atlas with 4 variants per impact effect |
 
 `materials.ron` maps a material ID to: texture set, surface ID, tint, roughness factor, `cutout`, `double_sided`, `emissive_strength`. The client creates either material type from the same record.
+
+```rust
+pub struct MaterialDef {
+    pub id: String, pub surface: String, pub tint: [u8; 3], pub roughness: f32, pub metallic: f32,
+    pub cutout: bool, pub double_sided: bool, pub emissive_strength: f32,
+}
+```
+
+The texture set has the name of the ID. The client loads `cooked/tex/<size>/<id>_<map>.ktx2` (2.7); if this file is missing, `cooked/tex/<id>_<map>.png`, which `xtask placeholders` writes as a white and grey checker. The texture is multiplied by `tint`.
+
+`materials.ron` starts with one material per surface. The `ART-*` tasks add the final ones. `WorldLite`, `StandardMaterial` and the other names of the table above are shader types, not entries of this file.
+
+<!-- table:materials -->
+| ID | Surface | Tint | Roughness | Metallic |
+|---|---|---|---|---|
+| concrete_plain | concrete | #8C8C88 | 0.90 | 0 |
+| brick_plain | brick | #8A4B3A | 0.90 | 0 |
+| drywall_plain | drywall | #C9C4B8 | 0.95 | 0 |
+| tile_plain | tile | #B9C7BE | 0.40 | 0 |
+| wood_plain | wood | #8B6440 | 0.80 | 0 |
+| metal_sheet_plain | metal_sheet | #6E7B80 | 0.50 | 1 |
+| metal_plain | metal | #5A5F63 | 0.45 | 1 |
+| glass_plain | glass | #A8C4C8 | 0.10 | 0 |
+| plastic_plain | plastic | #4A5A66 | 0.60 | 0 |
+| carpet_plain | carpet | #5B4A52 | 1.00 | 0 |
+| fabric_plain | fabric | #7C7A6A | 1.00 | 0 |
+| dirt_plain | dirt | #5C4A36 | 1.00 | 0 |
+| flesh_plain | flesh | #A05A50 | 0.70 | 0 |
 
 ## 6.7 Visibility
 
@@ -202,6 +251,26 @@ Particles use `bevy_hanabi` with fixed-capacity effects, spawned from pools at s
 | `smoke_grenade` | Smoke | 48 soft quads | 17 s | Covers the 4.5 m sphere completely at every level; factor does not apply |
 | `flash_pop` | Flash | 1 quad, 10 sparks | 0.2 s | |
 | `ambient_dust` | Always, in the camera room | 60 | 8 s | Off at VL |
+
+Shape and motion. Sizes in metres, "a → b" over the life time, colours sRGB. "Surface" = tint of the hit surface (6.6). All particles without "gravity" are slowed by `exp(−3·t)`.
+
+| ID | Size | Start speed m/s | Direction | Colour, opacity | Gravity |
+|---|---|---|---|---|---|
+| `muzzle_flash` | 0.18 | 0 | — | `#FFC68A`, 1, emissive ×20 | no |
+| `muzzle_smoke` | 0.05 → 0.25 | 0.5 to 1.5 | Barrel ±10° | `#B0B0B0`, 0.25 → 0 | no |
+| `tracer` | 0.02 × 1.5 | Projectile | Flight | `#FFD9A0`, 1, emissive ×10 | no |
+| `casing` | Cylinder 0.010 × 0.045; pistols 0.010 × 0.020; `sg12` 0.020 × 0.065 | 2.0 to 3.0 | `s_eject` +X, 20° up, ±10° | `#B08D57`, 1 | yes |
+| `dust_*` | 0.04 → 0.30 | 1.5 to 3.0 | Normal ±35° | Surface, 0.5 → 0 | no |
+| `chips_white`, `splinters`, `dirt`, `glass` | 0.008 to 0.020 | 2.0 to 5.0 | Normal ±45° | Surface, 1 | yes |
+| `sparks` | 0.004 × 0.05 | 4.0 to 9.0 | Normal ±50° | `#FFC070`, 1 → 0, emissive ×10 | yes |
+| `blood` | 0.01 → 0.06 | 1.0 to 3.0 | Along the shot ±30° | `#5A0808`, 0.8 → 0 | yes |
+| `frag` dust | 0.30 → 2.00 | 2.0 to 8.0 | Sphere | `#8A8378`, 0.7 → 0 | no |
+| `frag` sparks | 0.006 × 0.10 | 8.0 to 20.0 | Sphere | `#FFC070`, 1 → 0, emissive ×10 | yes |
+| `smoke_grenade` | 2.2 → 3.0 | 0.2 | Sphere | `#C8C8C8`, 0.95 | no |
+| `flash_pop` | 0.40, sparks 0.004 × 0.05 | 0, sparks 3.0 to 6.0 | Sphere | `#FFFFFF`, 1, emissive ×50 | sparks |
+| `ambient_dust` | 0.003 | 0.05 | Random | `#FFFFFF`, 0.3 | no |
+
+`xtask placeholders` generates the textures: `particle_soft` (64 × 64, white, opacity `(1 − r)²`), `particle_hard` (white disc), `blob_shadow` (black, opacity `(1 − r²)²`), `bullet_hole_<effect>_<0 to 3>` (64 × 64, dark disc of radius 8 pixels with a random rim, seed = variant), `scope_mask` (1024 × 1024, black outside a circle of 0.46 × height). They are final for 1.0 unless an `ART-*` task replaces them.
 
 The setting "Blood" (on, off) removes `blood` and splats.
 

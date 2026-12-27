@@ -28,6 +28,36 @@ pub trait GameMode: Send + Sync {
 }
 ```
 
+```rust
+pub struct ModeSettings {                       // one record per mode in modes.ron
+    pub id: ModeId, pub teams: u8, pub fill: u8, pub max_players: u8, pub win_score: u16,
+    pub time_limit: u32, pub respawn: u32, pub protection: u32,     // ticks
+    pub free_loadout: bool, pub friendly_fire: bool, pub regeneration: bool,
+}
+pub enum RespawnRule { After(u32), NextRound, Never }               // ticks after death
+pub struct ModeCtx<'a> {
+    pub tick: u32, pub match_seed: u64, pub map: &'a MapBin,
+    pub state: &'a mut MatchState,
+    pub roster: &'a mut [RosterEntry; 16],
+    pub bodies: &'a [BodyView; 16],                                 // read only
+    pub out: &'a mut Vec<ModeCommand>,                              // executed after the call, in order
+}
+pub struct BodyView { pub used: bool, pub bot: bool, pub team: u8, pub alive: bool, pub pos: [f32; 3], pub input: Buttons, pub room: u8 }
+pub struct KillEvent { pub killer: u8, pub victim: u8, pub weapon: u8, pub headshot: bool, pub tick: u32 } // killer 255 = none
+pub enum ModeCommand {
+    Spawn { slot: u8, point: u16 }, SetLoadout { slot: u8, loadout: Loadout }, Kill { slot: u8 },
+    Explosion { kind: u8, pos: [f32; 3] }, Event(ModeEvent), ResetRound,
+}
+pub enum ModeEvent {
+    PhaseChanged, RoundWon { team: u8 }, BombPickedUp { slot: u8 }, BombDropped, PlantStarted { slot: u8 }, Planted { site: u8 },
+    DefuseStarted { slot: u8 }, Defused { slot: u8 }, Exploded, GunLevel { slot: u8, level: u8 },
+    ZombieRound { round: u16 }, Points { slot: u8, change: i16 }, Purchased { slot: u8, object: u8 }, Denied { slot: u8 },
+    PowerOn, PlayerDown { slot: u8 }, Revived { slot: u8 }, Board { entry: u8, boards: u8 },
+}
+```
+
+A mode never touches the ECS world. It reads `ModeCtx` and writes `state`, `roster` and `out`. `MatchState::phase_end` is `u32::MAX` when a phase has no fixed end.
+
 | Setting | TDM | FFA | Gun Game | Bomb |
 |---|---|---|---|---|
 | ID | `tdm` | `ffa` | `gun` | `bomb` |
@@ -44,7 +74,7 @@ pub trait GameMode: Send + Sync {
 
 | Phase | Duration |
 |---|---|
-| `Waiting` | Until one human is ready, plus 5 s |
+| `Waiting` | Until one human has sent `MapReady`, plus 5 s |
 | `Freeze` | 5 s at match start; Bomb: 8 s per round, 15 s in rounds 1 and 7. Look, switch and change loadout; no movement, no firing |
 | `Live` | Mode rule |
 | `RoundEnd` | 6 s, players can move and shoot, no score |
@@ -66,7 +96,7 @@ Score each candidate point, take the highest:
 
 `min(d, 40)/40 − 1.0·[an enemy has line of sight] − 0.5·[an enemy is in the same or a neighbouring room] + 0.3·[TDM: a teammate is within 15 m] − 0.4·[used in the last 5 s] + random(0, 0.05)`
 
-`d` is the distance to the nearest living enemy in metres.
+`d` is the distance to the nearest living enemy in metres, 40 if there is none. Two rooms are neighbours ("border") if a portal connects them. "Line of sight" is a free ray from the enemy's camera position to 1.6 m above the point, against `World` and closed doors. `random` uses the stream `SPAWN`, one draw per candidate in order. Equal scores: the lower index.
 
 | Mode | Candidate points |
 |---|---|

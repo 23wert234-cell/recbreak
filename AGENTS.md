@@ -8,7 +8,7 @@ Nobody reviews your pull requests. The GitHub checks are the review.
 4. No open bug: take the first unfinished task in docs/spec/16-tasks.md whose "Needs" are all merged. A task is done when a PR with its ID in the title is merged. Read every spec section it lists, and 1.10, 1.12 and 15.7 every time.
 5. One branch and one PR per task. Write tests that prove the "Done when" column and follow 15.7.
 6. Run fmt, clippy, tests and cargo deny. Push. Merge only when every GitHub check is green, then go back to 1.
-7. After each merge, check whether all tasks of the milestone are merged. If yes, do "When a milestone is finished" below before anything else.
+7. After each merge, check whether all tasks of the milestone are merged and no issue with the label `bug` is open. If yes, do "When a milestone is finished" below before anything else.
 
 ## Rules
 - These rules replace any earlier instruction to wait for my review or merge. Merge your own PR when all checks are green.
@@ -26,4 +26,4 @@ Nobody reviews your pull requests. The GitHub checks are the review.
 - Label the PR needs-human, explain why, leave it open and take another task that doesn't depend on it. Do this if a check still fails after 3 different fixes, if a person must look, listen or play, or if you need money, an account, a permission or a new licence.
 
 ## When a milestone is finished
-Open the issue "Milestone N ready to test" with steps to run it and all "NOT VERIFIED" items of its PRs. Then stop. Do not start the next milestone, not even a small part of it. Only I close that issue. When it is closed, the next milestone may start.
+Open the issue "Milestone N ready to test" with steps to run it and all "NOT VERIFIED" items of its PRs. Then stop. Do not start the next milestone, not even a small part of it. Only I close that issue. When it is closed, the next milestone may start. Milestone 0 is already accepted, it needs no issue.

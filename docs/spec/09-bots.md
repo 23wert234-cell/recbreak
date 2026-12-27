@@ -33,6 +33,13 @@ Crate: `ufg_ai`, server only. Data: `bots.ron`. Tasks: `BOT-*`. Zombie behaviour
 | Closed doors | Do not block paths; cost +2 m. The bot opens a leaf door with `USE` when it is within 1.0 m on its path. In `ward`, doors with a price block the paths of bots and zombies until they are bought |
 | Runtime | `bevy_landmass`, one archipelago per map; local avoidance on, neighbourhood 3 m |
 
+`MapBin::navmesh` is `postcard` of `NavMeshBin`. The server builds landmass's `NavigationMesh` and animation links from it when the map loads.
+
+```rust
+pub struct NavMeshBin { pub vertices: Vec<[f32; 3]>, pub polygons: Vec<Vec<u16>>, pub links: Vec<NavLink> }
+pub struct NavLink { pub from: [f32; 3], pub to: [f32; 3], pub collider: u16 }   // vault links, one entry per direction
+```
+
 ### Tactical points (cooked)
 
 Candidates: navmesh samples on a 0.75 m grid. For each candidate cast rays of 1.2 m length in 16 directions at 1.0 m height (low) and 1.5 m height (high).
@@ -44,7 +51,7 @@ Candidates: navmesh samples on a 0.75 m grid. For each candidate cast rays of 1.
 | `Corner` | Within 0.6 m of a door edge or cover corner, `CoverHigh` in one direction, and a lean of 0.32 m opens a view of 6 m or more | Lean side, view direction |
 | `Hold` | Sees at least 2 portals of its room at 4 m or more | Directions of the portals |
 
-At most 400 points per map, thinned to a minimum distance of 0.75 m per kind. A point used as a goal is reserved for that bot. Teammates' reserved points are excluded.
+Direction `n` of the 16 is yaw `n · 22.5°`; bit `n` of the mask is set if it is covered. Rays test `World` without doors. Points are visited in the order of rooms, X, Z; a point closer than 0.75 m to an accepted point of the same kind is dropped. If more than 400 remain, the rooms take turns: each room gives its next point until 400 are reached. A point used as a goal is reserved for that bot. Teammates' reserved points are excluded.
 
 ## 9.4 Sight
 
