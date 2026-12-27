@@ -3,6 +3,7 @@
 //! `lint-deps` enforces the crate dependency table of SPEC.md 1.2.
 //! `placeholders` writes a valid placeholder for every asset ID (2.2).
 //! `lint-assets` checks the CREDITS.ron registry (2.1) and text keys (13.6).
+//! `greybox` builds greybox geometry from a layout file (2.2, 12).
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -10,6 +11,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use xtask::greybox;
 use xtask::lint_assets;
 use xtask::placeholders;
 
@@ -97,6 +99,14 @@ enum Command {
     },
     /// Check the CREDITS.ron registry (SPEC.md 2.1) and text keys (13.6).
     LintAssets,
+    /// Build greybox geometry from a layout file (SPEC.md 2.2, 12).
+    Greybox {
+        /// Map id (depot, tower, ward, range, testbox).
+        map: String,
+        /// Output directory for the greybox GLB.
+        #[arg(long, default_value = "target/greybox")]
+        out: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -105,6 +115,7 @@ fn main() -> ExitCode {
         Command::LintDeps => lint_deps(),
         Command::Placeholders { data, out } => run_placeholders(data, out),
         Command::LintAssets => run_lint_assets(),
+        Command::Greybox { map, out } => run_greybox(map, out),
     }
 }
 
@@ -129,6 +140,57 @@ fn run_lint_assets() -> ExitCode {
         }
         Err(message) => {
             eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_greybox(map: String, out: PathBuf) -> ExitCode {
+    match greybox::build(&map) {
+        Ok(boxes) => {
+            let nodes: Vec<xtask::glb::MeshNode<'_>> = boxes
+                .iter()
+                .map(|b| xtask::glb::MeshNode {
+                    name: &b.name,
+                    geometry: xtask::glb::box_geometry(
+                        [
+                            ((b.lo[0] + b.hi[0]) / 2.0) as f32,
+                            ((b.lo[1] + b.hi[1]) / 2.0) as f32,
+                            ((b.lo[2] + b.hi[2]) / 2.0) as f32,
+                        ],
+                        [
+                            ((b.hi[0] - b.lo[0]) / 2.0) as f32,
+                            ((b.hi[1] - b.lo[1]) / 2.0) as f32,
+                            ((b.hi[2] - b.lo[2]) / 2.0) as f32,
+                        ],
+                    ),
+                    joints: &[],
+                })
+                .collect();
+            let glb = xtask::glb::build_glb(&nodes);
+            let path = out.join(format!("{map}.glb"));
+            if let Err(e) = std::fs::create_dir_all(&out).and_then(|_| std::fs::write(&path, &glb))
+            {
+                eprintln!("greybox: {e}");
+                return ExitCode::FAILURE;
+            }
+            match greybox::walkable(&map) {
+                Ok(()) => println!(
+                    "greybox: {} boxes, walked through, wrote {}",
+                    boxes.len(),
+                    path.display()
+                ),
+                Err(errors) => {
+                    for e in &errors {
+                        eprintln!("greybox: {e}");
+                    }
+                    return ExitCode::FAILURE;
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("greybox: {message}");
             ExitCode::FAILURE
         }
     }
