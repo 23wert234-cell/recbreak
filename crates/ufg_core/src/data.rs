@@ -461,6 +461,9 @@ pub struct Weapon {
     pub class: String,
     pub mass_kg: f64,
     pub length_m: f64,
+    /// 4.6: the weapon length used by the wall check and the muzzle
+    /// position, in metres.
+    pub muzzle_m: f64,
     pub rate_rpm: f64,
     pub modes: Vec<String>,
     pub magazine: i32,
@@ -495,6 +498,13 @@ fn validate_weapons(file: &str, text: &str, weapons: &[Weapon]) -> Result<(), Da
     let ids: Vec<&str> = weapons.iter().map(|w| w.id.as_str()).collect();
     unique_ids(file, text, &ids)?;
     for w in weapons {
+        positive(
+            file,
+            text,
+            w.muzzle_m,
+            format!("id: \"{}\"", w.id),
+            "muzzle_m must be positive",
+        )?;
         require(
             file,
             text,

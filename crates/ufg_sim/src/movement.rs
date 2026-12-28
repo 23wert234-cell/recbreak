@@ -1473,6 +1473,30 @@ pub fn camera_position(
 /// 0.0: parry reports a hit as soon as the gap is at most the target
 /// distance, so any positive target would stop the cast early.
 fn cast_sphere_fraction(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f32) -> f32 {
+    cast_sphere_fraction_filter(world, pos, delta, radius, LayerFilter::All)
+}
+
+/// 4.6: the free length of a sphere cast of `radius` from `pos` along
+/// `delta`, against `World` and `Door` only. `delta` is the whole
+/// weapon length; the result is the distance until the first contact,
+/// or the full length when nothing blocks.
+pub fn free_length_world_and_doors(
+    world: &World,
+    pos: [f32; 3],
+    delta: [f32; 3],
+    radius: f32,
+) -> f32 {
+    cast_sphere_fraction_filter(world, pos, delta, radius, LayerFilter::WorldAndDoors)
+        * (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt()
+}
+
+fn cast_sphere_fraction_filter(
+    world: &World,
+    pos: [f32; 3],
+    delta: [f32; 3],
+    radius: f32,
+    filter: LayerFilter,
+) -> f32 {
     let ball = Ball::new(radius);
     let vel = vec(delta);
     let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
@@ -1485,6 +1509,9 @@ fn cast_sphere_fraction(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f
     };
     let mut best = 1.0f32;
     for c in &world.colliders {
+        if !passes_filter(c, filter) {
+            continue;
+        }
         if !aabb_overlaps(pos, 0.0, radius, vel, dist, c) {
             continue;
         }
