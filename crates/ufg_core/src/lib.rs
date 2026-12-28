@@ -6,6 +6,7 @@ pub mod data;
 pub mod dirs;
 pub mod exit;
 pub mod ids;
+pub mod input;
 pub mod log;
 pub mod math;
 pub mod quant;

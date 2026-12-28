@@ -14,6 +14,8 @@ use bevy::state::app::StatesPlugin;
 use bevy::window::WindowResizeConstraints;
 use thiserror::Error;
 
+pub mod input;
+
 /// SPEC.md 1.8 app states, in spec order.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AppState {
@@ -255,5 +257,6 @@ pub fn install_shell(app: &mut App) -> &mut App {
             Update,
             toggle_scoreboard.run_if(in_state(AppState::InMatch)),
         );
+    input::install_input(app);
     app
 }
