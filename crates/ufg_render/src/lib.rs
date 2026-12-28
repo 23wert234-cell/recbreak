@@ -2,19 +2,26 @@
 //!
 //! Two cameras: a [`WorldCamera`] (`Camera3d`, `Hdr`, `Msaa::Off`) that
 //! renders the world into an image, and a [`LensCamera`] (`Camera2d`) that
-//! shows that image full-screen at window resolution. The image size is the
+//! shows that image full-screen at window resolution through the lens
+//! projection of SPEC.md 6.3 ([`LensMaterial`]). The image size is the
 //! window size times [`RenderScale`], rounded up to an even number.
 #![forbid(unsafe_code)]
 
+use bevy::asset::embedded_asset;
 use bevy::camera::{Camera2d, Camera3d, Hdr, RenderTarget};
 use bevy::image::Image;
+use bevy::mesh::Mesh2d;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::Msaa;
-use bevy::sprite::Sprite;
+use bevy::shape::Rectangle;
+use bevy::sprite_render::{Material2dPlugin, MeshMaterial2d};
 use bevy::window::PrimaryWindow;
 
+pub mod lens;
 pub mod testscene;
+
+pub use lens::{LensMaterial, LensUniformData};
 
 /// Marks the world camera (SPEC.md 6.1): renders the world image.
 #[derive(Component)]
@@ -24,7 +31,8 @@ pub struct WorldCamera;
 #[derive(Component)]
 pub struct LensCamera;
 
-/// Marks the full-screen quad that shows the world image (SPEC.md 6.1).
+/// Marks the full-screen quad that shows the world image through the lens
+/// projection (SPEC.md 6.1, 6.3).
 #[derive(Component)]
 pub struct LensQuad;
 
@@ -47,7 +55,9 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
+        embedded_asset!(app, "../shaders/lens.wesl");
         app.init_resource::<RenderScale>()
+            .add_plugins(Material2dPlugin::<LensMaterial>::default())
             .add_systems(Startup, setup_two_cameras)
             .add_systems(Update, sync_world_image);
     }
@@ -84,9 +94,22 @@ fn window_resolution(windows: &Query<&Window, With<PrimaryWindow>>) -> UVec2 {
         .unwrap_or(UVec2::splat(1280))
 }
 
+/// The window aspect ratio (width / height) as `f64` (SPEC.md 6.3).
+fn aspect_of(res: UVec2) -> f64 {
+    f64::from(res.x) / f64::from(res.y)
+}
+
+/// The full-screen quad scale for a window of `res` (SPEC.md 6.1): one world
+/// unit is one pixel through the 2D camera.
+fn quad_scale(res: UVec2) -> Vec3 {
+    res.as_vec2().extend(1.0)
+}
+
 fn setup_two_cameras(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<LensMaterial>>,
     scale: Res<RenderScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -102,31 +125,37 @@ fn setup_two_cameras(
     ));
     // Lens camera: Camera2d, no HDR, renders the window.
     commands.spawn((Camera2d, LensCamera));
-    // The full-screen quad that shows the world image at window resolution.
+    // The full-screen quad that shows the world image through the lens
+    // projection (SPEC.md 6.1, 6.3).
+    let material = materials.add(LensMaterial {
+        lens: lens::LensUniformData::new(aspect_of(res)),
+        world_image: image.clone(),
+    });
     commands.spawn((
-        Sprite {
-            image: image.clone(),
-            color: Color::srgb(1.0, 1.0, 1.0),
-            custom_size: Some(res.as_vec2()),
-            ..default()
-        },
+        Mesh2d(meshes.add(Rectangle {
+            half_size: Vec2::splat(0.5),
+        })),
+        MeshMaterial2d(material),
+        Transform::from_scale(quad_scale(res)),
         LensQuad,
     ));
 }
 
-/// Keeps the world image and the quad at the size the render scale and the
-/// window ask for (SPEC.md 6.1). Recreates the image when the size changes.
+/// Keeps the world image, the quad and the lens uniforms at the size the
+/// render scale and the window ask for (SPEC.md 6.1, 6.3). Recreates the
+/// image when the size changes.
 fn sync_world_image(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     scale: Res<RenderScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     world_cameras: Query<(Entity, &RenderTarget), With<WorldCamera>>,
-    mut quads: Query<(&mut Sprite, &Transform), With<LensQuad>>,
+    mut quads: Query<(&MeshMaterial2d<LensMaterial>, &mut Transform), With<LensQuad>>,
+    mut materials: ResMut<Assets<LensMaterial>>,
 ) {
     let res = window_resolution(&windows);
     let want = world_size(res, scale.0);
-    let (Some((camera, target)), Some((mut quad, _))) =
+    let (Some((camera, target)), Some((material, mut transform))) =
         (world_cameras.single().ok(), quads.single_mut().ok())
     else {
         return;
@@ -139,7 +168,10 @@ fn sync_world_image(
             && image.texture_descriptor.size.height == want.y
     });
     if size_matches {
-        quad.custom_size = Some(res.as_vec2());
+        transform.scale = quad_scale(res);
+        if let Some(mut mat) = materials.get_mut(material) {
+            mat.lens = lens::LensUniformData::new(aspect_of(res));
+        }
         return;
     }
     let old = current.clone();
@@ -147,7 +179,10 @@ fn sync_world_image(
     commands
         .entity(camera)
         .insert(RenderTarget::Image(new.clone().into()));
-    quad.image = new.clone();
-    quad.custom_size = Some(res.as_vec2());
+    transform.scale = quad_scale(res);
+    if let Some(mut mat) = materials.get_mut(material) {
+        mat.lens = lens::LensUniformData::new(aspect_of(res));
+        mat.world_image = new.clone();
+    }
     images.remove(&old);
 }

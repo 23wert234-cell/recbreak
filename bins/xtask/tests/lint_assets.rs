@@ -289,3 +289,23 @@ fn the_repository_passes_lint_assets() {
     // clean; the CI lint job runs `xtask lint-assets` and must pass.
     lint_assets::run(&workspace_root()).expect("lint-assets must pass on the repository");
 }
+
+#[test]
+fn shader_outside_shaders_dir_fails() {
+    // SPEC.md 1.10: a .wesl file anywhere else than
+    // crates/ufg_render/shaders/ makes the lint fail.
+    let dir = temp_dir("shader-location");
+    write(&dir, "crates/ufg_render/src/lens.wesl", "// shader");
+    let err = lint_assets::check_shaders(&dir.join("crates"))
+        .expect_err("a shader outside the shaders dir must fail");
+    assert!(err.contains("crates/ufg_render/src/lens.wesl"), "{err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn shader_in_shaders_dir_passes() {
+    let dir = temp_dir("shader-ok");
+    write(&dir, "crates/ufg_render/shaders/lens.wesl", "// shader");
+    lint_assets::check_shaders(&dir.join("crates")).expect("the shaders dir passes");
+    let _ = fs::remove_dir_all(&dir);
+}
