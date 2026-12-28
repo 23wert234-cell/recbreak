@@ -12,6 +12,9 @@
 //! usage), on keys in `data/strings/unused.txt` that Rust source uses, and
 //! on `Text` calls that do not take a string literal. A task that uses a
 //! key removes its line from `data/strings/unused.txt`.
+//!
+//! SPEC.md 1.10: shaders are WESL files in `crates/ufg_render/shaders/`. The
+//! lint fails when a `.wesl` file lives anywhere else.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -43,10 +46,33 @@ const MAX_ASSETS_SRC_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// Runs every check against the workspace root.
 pub fn run(root: &Path) -> Result<(), String> {
     check_credits(&root.join("assets_src"))?;
+    check_shaders(&root.join("crates"))?;
     check_strings(
         &root.join("data"),
         &[root.join("crates"), root.join("bins")],
     )
+}
+
+/// SPEC.md 1.10 — every `.wesl` file lives in `crates/ufg_render/shaders/`.
+pub fn check_shaders(crates: &Path) -> Result<(), String> {
+    let shaders_dir = crates.join("ufg_render").join("shaders");
+    let mut failures: Vec<String> = Vec::new();
+    for file in walk(crates) {
+        if file.extension().and_then(|e| e.to_str()) != Some("wesl") {
+            continue;
+        }
+        let rel = file
+            .strip_prefix(crates)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if !file.starts_with(&shaders_dir) {
+            failures.push(format!(
+                "crates/{rel}: shader outside crates/ufg_render/shaders/ (SPEC.md 1.10)"
+            ));
+        }
+    }
+    report(failures)
 }
 
 /// SPEC.md 2.1 — the CREDITS.ron registry for every file in `assets_src/`.
