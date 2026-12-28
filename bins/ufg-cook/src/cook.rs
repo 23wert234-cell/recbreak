@@ -239,7 +239,8 @@ fn map_steps(
             output: out.join("maps").join(format!("{name}.layout.ron")),
             run: Box::new(|combined| Ok(combined.to_vec())),
         });
-        // SPEC.md 2.4: the cooked map file, and the 12.8 greybox .glb.
+        // SPEC.md 2.4: the cooked map file (PVS and spawn points per 12.1),
+        // and the 12.8 greybox .glb.
         let bin_name = name.clone();
         steps.push(Step {
             key: format!("map/{name}/map.bin"),
@@ -248,8 +249,11 @@ fn map_steps(
             output: out.join("maps").join(&name).join("map.bin"),
             run: Box::new(move |_| {
                 let layout = ufg_map::load(&bin_name).map_err(|e| format!("load: {e}"))?;
-                let map = ufg_map::mapbin::from_layout(&layout)
+                let mut map = ufg_map::mapbin::from_layout(&layout)
                     .map_err(|e| format!("from_layout: {e:?}"))?;
+                map.pvs = crate::roomdata::pvs(&layout);
+                map.spawns = crate::roomdata::spawn_points(&layout)
+                    .map_err(|e| format!("spawn points: {e:?}"))?;
                 ufg_map::mapbin::encode(&map)
             }),
         });
