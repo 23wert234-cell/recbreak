@@ -162,16 +162,28 @@ pub fn main_window() -> Window {
 /// SPEC.md 1.8: clear colour `#0B0D0C`.
 pub const CLEAR_COLOR: Color = Color::srgb(11.0 / 255.0, 13.0 / 255.0, 12.0 / 255.0);
 
-/// `MainMenu` before UI-04 shows the clear colour only (SPEC.md 1.8). A
-/// window without a camera is never cleared.
-fn spawn_menu_camera(mut commands: Commands) {
-    commands.spawn((Camera3d::default(), DespawnOnExit(AppState::MainMenu)));
+/// `MainMenu` before UI-04 shows the clear colour only (SPEC.md 1.8). The
+/// two-camera structure (SPEC.md 6.1, REN-01) renders the world image and
+/// shows it full-screen; the test scene proves both cameras see the world.
+fn spawn_test_scene(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    ufg_render::testscene::spawn_test_scene(
+        &mut commands,
+        &mut images,
+        &mut meshes,
+        &mut materials,
+    );
 }
 
 /// The parts of the client that need a window and a GPU.
 pub fn install_window_parts(app: &mut App) -> &mut App {
     app.insert_resource(ClearColor(CLEAR_COLOR))
-        .add_systems(OnEnter(AppState::MainMenu), spawn_menu_camera)
+        .add_plugins(ufg_render::RenderPlugin)
+        .add_systems(Startup, spawn_test_scene)
         .add_systems(Startup, crash_file_gpu)
 }
 

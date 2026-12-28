@@ -48,6 +48,14 @@ jobs:
         run: cargo run -p xtask -- placeholders
       - name: cargo nextest run
         run: cargo nextest run --workspace
+      # REN-01 image tests (SPEC.md 6.1): they need a window and a software
+      # GPU. One process per test — two winit event loops cannot share one.
+      - name: image tests
+        run: |
+          sudo apt-get install -y xvfb libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+          for t in scale_changes_only_sharpness checker_cube_through_both_cameras; do
+            xvfb-run -a -s "-screen 0 320x180x24" cargo test -p ufg_render --test two_cameras -- --ignored --exact "$t"
+          done
       # SPEC.md 1.13, 15.4: the tests use a headless App; this starts the real
       # game with a window (virtual screen) and a software GPU (lavapipe).
       - name: start the real game
