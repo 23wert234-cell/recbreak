@@ -1,7 +1,7 @@
-//! SPEC.md 4.9 — the rows of the 4.9 table that belong to PLR-02:
-//! walking, stepping up, slopes, the stair, the low beam, the door
-//! passage and "No clipping". Sprint, Jump and Fall belong to PLR-03;
-//! the vault rows to PLR-05; the aim rows to PLR-06; Lean to PLR-04.
+//! SPEC.md 4.9 — the rows of the 4.9 table: walking, stepping up,
+//! slopes, the stair, the low beam, the door passage, "No clipping"
+//! (PLR-02) and Sprint, Jump, Fall (PLR-03). The vault rows belong to
+//! PLR-05; the aim rows to PLR-06; Lean to PLR-04.
 //!
 //! 15.7: every expected value comes from the spec tables; the tests use
 //! the same functions and data as the game (load_all, ufg_map::load,
@@ -411,4 +411,54 @@ fn no_clipping_random_inputs() {
 
 fn fmt3(p: [f32; 3]) -> String {
     format!("({:.3}, {:.3}, {:.3})", p[0], p[1], p[2])
+}
+
+const SPRINT: u32 = 1 << 5;
+const JUMP: u32 = 1 << 3;
+
+/// "Sprint: same start, Forward + SPRINT, 224 → 5.00 m ±1 % in the last
+/// 64 ticks, stamina between 72 and 74."
+#[test]
+fn sprint_distance_and_stamina() {
+    let (state, positions) = run("testbox", [2.5, 0.0, 16.0], 90.0, 224, |t| {
+        if t < 224 { (0, 127, SPRINT) } else { (0, 0, 0) }
+    });
+    let last = travelled(&positions, 64);
+    assert!(within(last, 5.0, 0.05), "last 64 ticks covered {last} m");
+    assert!(
+        (72.0..=74.0).contains(&state.stamina),
+        "stamina {}",
+        state.stamina
+    );
+}
+
+/// "Jump: (10, 0, 18), 0°, JUMP for 1 tick, 64 → highest point 0.45 m
+/// ±0.02, back on the ground, stamina 85 before recovery."
+#[test]
+fn jump_apex_and_stamina() {
+    let (state, positions) = run("testbox", [10.0, 0.0, 18.0], 0.0, 64, |t| {
+        if t == 0 { (0, 0, JUMP) } else { (0, 0, 0) }
+    });
+    let highest = positions.iter().fold(f32::MIN, |m, p| m.max(p[1]));
+    assert!(within(highest, 0.45, 0.02), "highest point {highest}");
+    assert!(state.pos[1].abs() < 0.05, "y {}", state.pos[1]);
+    assert!(
+        (state.stamina - 85.0).abs() < 0.01,
+        "stamina {}",
+        state.stamina
+    );
+}
+
+/// "Fall: (10, 3.0, 18), (10, 3.5, 18), (10, 4.0, 18), none, 128 →
+/// damage 0, 13, 25."
+#[test]
+fn fall_damage() {
+    for (start_y, damage) in [(3.0f32, 0.0f32), (3.5, 13.0), (4.0, 25.0)] {
+        let (state, _) = run("testbox", [10.0, start_y, 18.0], 0.0, 128, forward);
+        assert!(
+            (state.fall_damage - damage).abs() < 1e-3,
+            "fall from {start_y} m gave damage {}",
+            state.fall_damage
+        );
+    }
 }
