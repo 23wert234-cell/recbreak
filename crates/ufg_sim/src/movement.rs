@@ -1,4 +1,5 @@
-//! SPEC.md 4.1–4.3 — the player body and `step_move` without a vault.
+//! SPEC.md 4.1–4.4 — the player body, `step_move` without a vault and
+//! `step_lean`.
 //!
 //! 4.1: "Player rigid body: None. Movement uses shape casts only." Every
 //! contact with the world is a parry shape cast against the map solids;
@@ -10,7 +11,7 @@
 
 use avian3d::parry::math::{Pose, Vector};
 use avian3d::parry::query::{ShapeCastOptions, cast_shapes, intersection_test};
-use avian3d::parry::shape::{Capsule, ConvexPolyhedron, Cuboid, Shape as ParryShape};
+use avian3d::parry::shape::{Ball, Capsule, ConvexPolyhedron, Cuboid, Shape as ParryShape};
 use ufg_core::data::{Layout, Player};
 use ufg_core::input::{Buttons, PlayerInput};
 use ufg_core::math::{DEG_TO_RAD, cos, sin};
@@ -230,6 +231,26 @@ impl World {
                 continue;
             }
             let hit = intersection_test(&pose, &cap, &c.pose, c.geo.parry())
+                .map(|h| h.intersecting)
+                .unwrap_or(false);
+            if hit {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// True when a sphere of `radius` at `pos` intersects any collider
+    /// (4.9 Lean: "a sphere of 0.13 m at the camera position overlaps no
+    /// World or Door solid").
+    pub fn sphere_overlaps(&self, pos: [f32; 3], radius: f32) -> bool {
+        let ball = Ball::new(radius);
+        let pose = Pose::from_translation(vec(pos));
+        for c in &self.colliders {
+            if !aabb_overlaps(pos, 0.0, radius, Vector::ZERO, 0.0, c) {
+                continue;
+            }
+            let hit = intersection_test(&pose, &ball, &c.pose, c.geo.parry())
                 .map(|h| h.intersecting)
                 .unwrap_or(false);
             if hit {
@@ -489,6 +510,8 @@ pub struct MotorState {
     pub ground_normal: [f32; 3],
     /// 0 standing, 1 crouched (4.3 step 2).
     pub stance_t: f32,
+    /// 4.4: −1 (left) to +1 (right), already wall-limited.
+    pub lean: f32,
     pub sprinting: bool,
     pub sprint_released: bool,
     pub sprint_end_tick: u32,
@@ -514,6 +537,7 @@ impl MotorState {
             grounded: false,
             ground_normal: [0.0, 1.0, 0.0],
             stance_t: 0.0,
+            lean: 0.0,
             sprinting: false,
             sprint_released: true,
             sprint_end_tick: 0,
@@ -959,5 +983,107 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
     s.quantised_vel = quantise_vel(s.vel);
     s.prev_buttons = buttons;
     s.tick = state.tick + 1;
+    s
+}
+
+/// 4.7 "Camera position (simulation)": body position + camera height for
+/// `stance_t` + forward offset + lean offset. 4.4: at full lean the
+/// offset is 0.32 m sideways and 0.06 m down, scaled by `lean`.
+/// 1.12: yaw 0 = north (−Z), 90 = east (+X).
+pub fn camera_position(
+    pos: [f32; 3],
+    stance_t: f32,
+    view_yaw_deg: f32,
+    lean: f32,
+    cfg: &Player,
+) -> [f32; 3] {
+    let height = lerp(
+        cfg.body.camera_height_stand as f32,
+        cfg.body.camera_height_crouch as f32,
+        stance_t,
+    );
+    let yaw = view_yaw_deg * DEG_TO_RAD;
+    let forward = [sin(yaw), 0.0, -cos(yaw)];
+    let right = [cos(yaw), 0.0, sin(yaw)];
+    let sideways = scale(right, cfg.lean.camera_offset_sideways as f32 * lean);
+    let down = [0.0, -cfg.lean.camera_offset_down as f32 * lean.abs(), 0.0];
+    let front = scale(forward, cfg.body.camera_forward_offset as f32);
+    add(
+        add(add(pos, [0.0, height, 0.0]), front),
+        add(sideways, down),
+    )
+}
+
+/// 4.4 wall limit: sphere cast of `radius` from `pos` along `delta`;
+/// returns the fraction of `delta` at the first true contact, or 1.0
+/// when nothing is hit (the full offset is free). `target_distance` is
+/// 0.0: parry reports a hit as soon as the gap is at most the target
+/// distance, so any positive target would stop the cast early.
+fn cast_sphere_fraction(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f32) -> f32 {
+    let ball = Ball::new(radius);
+    let vel = vec(delta);
+    let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+    let pose = Pose::from_translation(vec(pos));
+    let options = ShapeCastOptions {
+        max_time_of_impact: 1.0,
+        target_distance: 0.0,
+        stop_at_penetration: true,
+        compute_impact_geometry_on_penetration: true,
+    };
+    let mut best = 1.0f32;
+    for c in &world.colliders {
+        if !aabb_overlaps(pos, 0.0, radius, vel, dist, c) {
+            continue;
+        }
+        if let Some(h) = cast_shapes(
+            &pose,
+            vel,
+            &ball,
+            &c.pose,
+            Vector::ZERO,
+            c.geo.parry(),
+            options,
+        )
+        .unwrap_or_default()
+        {
+            best = best.min(h.time_of_impact);
+        }
+    }
+    best
+}
+
+/// 4.4 Lean. `LEAN_L`/`LEAN_R`; both pressed = no lean; range −1..+1 in
+/// `lean`; full lean in 0.18 s; not possible while sprinting, vaulting or
+/// in air; the wall limit casts a sphere of 0.14 m from the centre camera
+/// position to the leaned position and limits `lean` to the free
+/// fraction. Returns the new state; `lean` is the effective (wall-limited)
+/// value.
+pub fn step_lean(state: &MotorState, input: &MoveInput, cfg: &Player, world: &World) -> MotorState {
+    let mut s = state.clone();
+    let left = input.input.buttons.has(Buttons::LEAN_L);
+    let right = input.input.buttons.has(Buttons::LEAN_R);
+    let mut target = if left == right {
+        0.0 // both pressed or neither
+    } else if right {
+        1.0
+    } else {
+        -1.0
+    };
+    // Not possible while sprinting, vaulting or in air.
+    let vaulting = false; // 4.5, PLR-05
+    if s.sprinting || vaulting || !s.grounded {
+        target = 0.0;
+    }
+    let step = DT / cfg.lean.full_lean_time as f32;
+    s.lean += (target - s.lean).clamp(-step, step);
+    s.lean = s.lean.clamp(-1.0, 1.0);
+    // Wall limit: sphere cast from the centre camera position to the
+    // leaned position; `lean` is limited to the free fraction.
+    if s.lean != 0.0 {
+        let centre = camera_position(s.pos, s.stance_t, input.view_yaw_deg, 0.0, cfg);
+        let leaned = camera_position(s.pos, s.stance_t, input.view_yaw_deg, s.lean, cfg);
+        let delta = sub(leaned, centre);
+        s.lean *= cast_sphere_fraction(world, centre, delta, cfg.lean.wall_cast_radius as f32);
+    }
     s
 }
