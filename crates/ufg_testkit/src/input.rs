@@ -14,16 +14,23 @@ pub struct RecordedInput {
     pub buttons: u32,
     pub mouse_x: i16,
     pub mouse_y: i16,
+    /// Movement stick, -127..127 (3.2). Absent in old logs.
+    #[serde(default)]
+    pub move_x: i8,
+    #[serde(default)]
+    pub move_y: i8,
 }
 
 impl RecordedInput {
-    /// Zero input: no buttons held, no mouse movement.
+    /// Zero input: no buttons held, no mouse movement, no stick.
     pub fn zero(tick: u32) -> Self {
         Self {
             tick,
             buttons: 0,
             mouse_x: 0,
             mouse_y: 0,
+            move_x: 0,
+            move_y: 0,
         }
     }
 }
