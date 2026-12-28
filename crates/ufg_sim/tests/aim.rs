@@ -10,8 +10,8 @@ use ufg_core::data::Player;
 use ufg_core::quant::ANGLE_UNIT_DEG;
 use ufg_core::rng;
 use ufg_sim::aim::{
-    AimState, DT, barrel_dir_deg, muzzle_position, shoulder_point, step_aim, step_aim_full,
-    sway_deg, wall_retraction, weapon_pivot,
+    AimState, DT, SwayInput, barrel_dir_deg, muzzle_position, shoulder_point, step_aim, sway_deg,
+    wall_retraction, weapon_pivot,
 };
 use ufg_sim::movement::{World, camera_position, free_length_world_and_doors};
 
@@ -138,7 +138,19 @@ fn sway_matches_the_46_formula() {
     let tau = std::f64::consts::TAU;
     let yaw = expected_a * ((tau * 0.31 * t + p[0]).sin() + 0.5 * (tau * 0.83 * t + p[1]).sin());
     let pitch = expected_a * ((tau * 0.27 * t + p[2]).sin() + 0.5 * (tau * 0.71 * t + p[3]).sin());
-    let got = sway_deg(7, 3, 100, 0.0, 0.0, 2.6, 25.0, 0.5, &cfg);
+    let got = sway_deg(
+        &SwayInput {
+            match_seed: 7,
+            slot: 3,
+            tick: 100,
+            ads_t: 0.0,
+            stance_t: 0.0,
+            speed_m_s: 2.6,
+            stamina: 25.0,
+            stress: 0.5,
+        },
+        &cfg,
+    );
     assert!(
         (got[0] - yaw).abs() < 1e-12 && (got[1] - pitch).abs() < 1e-12,
         "sway: got {got:?} expected [{yaw}, {pitch}]"
@@ -242,7 +254,7 @@ fn wall_retraction_and_tilt_follow_46() {
 
     // Over the cap with the full ar556: tilt reaches 60° in 0.15 s and
     // the weapon cannot fire.
-    let mut tilt = 0.0;
+    let tilt = 0.0;
     let mut last = wall_retraction(shoulder, dir, 0.84, &world, &cfg, tilt, DT);
     assert!(last.over_max && !last.can_fire);
     let mut expected = DT / 0.15;
@@ -263,26 +275,20 @@ fn wall_retraction_and_tilt_follow_46() {
         last.retracted_m
     );
 
-    // The wall check uses the World and Door layers only: the game path
-    // agrees with the module.
-    let full = step_aim_full(
-        &AimState {
-            view_yaw_deg: 180.0,
-            ..AimState::default()
-        },
-        [0.0, 0.0],
-        0.0,
-        [0.0, 0.0],
-        [0.0, 0.0],
-        [2.66, 0.0, 23.5],
-        0.0,
-        0.0,
-        180.0,
+    // The game path composes: barrel at view yaw 180 hits the same wall.
+    let aim = AimState {
+        view_yaw_deg: 180.0,
+        ..AimState::default()
+    };
+    let full = wall_retraction(
+        shoulder,
+        barrel_dir_deg(&aim, [0.0, 0.0], [0.0, 0.0], &cfg),
         0.84,
         &world,
         &cfg,
         0.0,
+        DT,
     );
-    assert!(full.1.over_max);
-    assert!((full.1.retracted_m - 0.25).abs() < 1e-6);
+    assert!(full.over_max);
+    assert!((full.retracted_m - 0.25).abs() < 1e-6);
 }

@@ -7,7 +7,7 @@ use ufg_core::data::Player;
 use ufg_core::quant::ANGLE_UNIT_DEG;
 use ufg_core::rng;
 
-use crate::movement::{World, camera_position, free_length_world_and_doors};
+use crate::movement::{World, free_length_world_and_doors};
 
 /// The one-tick step, 1.6 (SPEC 1.6).
 pub const DT: f32 = 1.0 / 64.0;
@@ -89,44 +89,46 @@ pub fn step_aim(
     }
 }
 
+/// The inputs of one sway evaluation, 4.6.
+pub struct SwayInput {
+    pub match_seed: u64,
+    pub slot: u32,
+    pub tick: u32,
+    pub ads_t: f32,
+    pub stance_t: f32,
+    pub speed_m_s: f32,
+    pub stamina: f32,
+    pub stress: f32,
+}
+
 /// 4.6 sway: the yaw and pitch offset in degrees, in `f64`. `t = tick /
 /// 64`; `p0..p3` are the four draws of the `SWAY` stream (1.9, purpose
 /// 4, one per slot), each · 2π. `A` is the interpolated base amplitude
 /// times the crouch, speed, stamina and stress multipliers.
-pub fn sway_deg(
-    match_seed: u64,
-    slot: u32,
-    tick: u32,
-    ads_t: f32,
-    stance_t: f32,
-    speed_m_s: f32,
-    stamina: f32,
-    stress: f32,
-    cfg: &Player,
-) -> [f64; 2] {
+pub fn sway_deg(input: &SwayInput, cfg: &Player) -> [f64; 2] {
     let fa = &cfg.free_aim;
-    let draws = rng::draw_u32(match_seed, 4, slot, 0, 4);
+    let draws = rng::draw_u32(input.match_seed, 4, input.slot, 0, 4);
     let tau = std::f64::consts::TAU;
     let mut p = [0.0f64; 4];
     for i in 0..4 {
         // 1.9: (x >> 8) as f32 / 16777216.0, each · 2π.
         p[i] = ((draws[i] >> 8) as f32 / 16777216.0) as f64 * tau;
     }
-    let t = tick as f64 / 64.0;
+    let t = input.tick as f64 / 64.0;
     let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
 
     let mut a = lerp(
         fa.sway_amplitude_hip,
         fa.sway_amplitude_aiming,
-        ads_t as f64,
+        input.ads_t as f64,
     );
-    a *= lerp(1.0, fa.sway_crouch_still_multiplier, stance_t as f64);
-    a *= 1.0 + speed_m_s as f64 / 2.6;
-    let stamina = stamina as f64;
+    a *= lerp(1.0, fa.sway_crouch_still_multiplier, input.stance_t as f64);
+    a *= 1.0 + input.speed_m_s as f64 / 2.6;
+    let stamina = input.stamina as f64;
     if stamina < fa.sway_stamina_threshold {
         a *= 1.0 + (fa.sway_stamina_threshold - stamina) / 20.0;
     }
-    a *= 1.0 + stress as f64;
+    a *= 1.0 + input.stress as f64;
 
     let f = &fa.sway_frequencies;
     let yaw = a
@@ -247,31 +249,4 @@ pub fn wall_retraction(
         tilt_t,
         can_fire: !over_max,
     }
-}
-
-/// 4.7 camera position + 4.6 shoulder, pivot and wall check in one call:
-/// the game path. `recoil` and `sway` are added to the barrel direction.
-#[allow(clippy::too_many_arguments)]
-pub fn step_aim_full(
-    aim: &AimState,
-    delta_deg: [f32; 2],
-    ads_t: f32,
-    recoil: [f32; 2],
-    sway: [f64; 2],
-    motor_pos: [f32; 3],
-    stance_t: f32,
-    lean: f32,
-    view_yaw_deg: f32,
-    muzzle_m: f32,
-    world: &World,
-    cfg: &Player,
-    prev_tilt_t: f32,
-) -> (AimState, WallRetraction, [f32; 3], [f32; 3], [f32; 3]) {
-    let aim = step_aim(aim, delta_deg, ads_t, DT, cfg);
-    let camera = camera_position(motor_pos, stance_t, view_yaw_deg, lean, cfg);
-    let shoulder = shoulder_point(camera, view_yaw_deg);
-    let pivot = weapon_pivot(shoulder, camera, ads_t);
-    let barrel = barrel_dir_deg(&aim, sway, recoil, cfg);
-    let wall = wall_retraction(shoulder, barrel, muzzle_m, world, cfg, prev_tilt_t, DT);
-    (aim, wall, camera, shoulder, pivot)
 }
