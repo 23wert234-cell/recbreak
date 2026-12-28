@@ -1,7 +1,7 @@
 //! SPEC.md 4.9 — the rows of the 4.9 table: walking, stepping up,
 //! slopes, the stair, the low beam, the door passage, "No clipping"
-//! (PLR-02) and Sprint, Jump, Fall (PLR-03). The vault rows belong to
-//! PLR-05; the aim rows to PLR-06; Lean to PLR-04.
+//! (PLR-02) and Sprint, Jump, Fall (PLR-03). The vault rows are in
+//! tests/vault.rs (PLR-05); the aim rows to PLR-06; Lean to PLR-04.
 //!
 //! 15.7: every expected value comes from the spec tables; the tests use
 //! the same functions and data as the game (load_all, ufg_map::load,

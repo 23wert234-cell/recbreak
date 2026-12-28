@@ -1,15 +1,14 @@
-//! SPEC.md 4.1–4.4 — the player body, `step_move` without a vault and
+//! SPEC.md 4.1–4.5 — the player body, `step_move` with vault and
 //! `step_lean`.
 //!
 //! 4.1: "Player rigid body: None. Movement uses shape casts only." Every
 //! contact with the world is a parry shape cast against the map solids;
-//! the capsule never becomes a rigid body. Vault is PLR-05 (section 4.5);
-//! while no vault is active the step order of 4.3 runs from step 2.
+//! the capsule never becomes a rigid body. Vault and climb are 4.5.
 //!
 //! 1.10: `step_move` is a pure function of `(state, input, cfg, world)`.
 #![forbid(unsafe_code)]
 
-use avian3d::parry::math::{Pose, Vector};
+use avian3d::parry::math::{Pose, Rot3, Vector};
 use avian3d::parry::query::{ShapeCastOptions, cast_shapes, intersection_test};
 use avian3d::parry::shape::{Ball, Capsule, ConvexPolyhedron, Cuboid, Shape as ParryShape};
 use ufg_core::data::{Layout, Player};
@@ -18,7 +17,7 @@ use ufg_core::math::{DEG_TO_RAD, cos, sin};
 use ufg_core::quant::{quantise_pos, quantise_vel};
 use ufg_core::tick::TICK_HZ;
 use ufg_map::geometry::Geometry;
-use ufg_map::mapbin::{Axis, DoorBin, Shape};
+use ufg_map::mapbin::{Axis, DoorBin, Layer, Shape};
 
 use crate::doors::LEAF_THICK_M;
 
@@ -71,12 +70,33 @@ impl Geo {
     }
 }
 
+/// Which colliders a cast sees (4.5: detection casts test only layer
+/// `World`; the sphere check tests `World` and `Door`; the movement
+/// casts and the landing check test everything).
+#[derive(Clone, Copy, PartialEq)]
+enum LayerFilter {
+    All,
+    WorldAndDoors,
+    WorldOnly,
+}
+
+fn passes_filter(c: &Collider, filter: LayerFilter) -> bool {
+    match filter {
+        LayerFilter::All => true,
+        LayerFilter::WorldAndDoors => c.door || c.layer == Layer::World,
+        LayerFilter::WorldOnly => !c.door && c.layer == Layer::World,
+    }
+}
+
 /// One world collider: a parry shape at a fixed pose plus its bound.
 struct Collider {
     geo: Geo,
     pose: Pose,
     min: [f32; 3],
     max: [f32; 3],
+    layer: Layer,
+    door: bool,
+    id: Option<String>,
 }
 
 fn box_collider(min: [f32; 3], max: [f32; 3]) -> Collider {
@@ -87,6 +107,9 @@ fn box_collider(min: [f32; 3], max: [f32; 3]) -> Collider {
         pose: Pose::from_translation(vec(center)),
         min,
         max,
+        layer: Layer::World,
+        door: false,
+        id: None,
     }
 }
 
@@ -120,12 +143,38 @@ pub struct World {
 
 impl World {
     /// Builds the world from a layout and its geometry (2.4 solids, 12.1
-    /// door leaves).
+    /// door leaves). Extra solids keep their layout id (4.5 item 1:
+    /// the box cast hit gives the `vault_id`), recovered by bounds.
     pub fn new(layout: &Layout, geom: &Geometry) -> World {
+        type Bounds = ([f32; 3], [f32; 3]);
+        let extra_ids: Vec<(Bounds, String)> = layout
+            .solids
+            .iter()
+            .map(|s| {
+                (
+                    (
+                        [s.x[0] as f32, s.y[0] as f32, s.z[0] as f32],
+                        [s.x[1] as f32, s.y[1] as f32, s.z[1] as f32],
+                    ),
+                    s.id.clone(),
+                )
+            })
+            .collect();
+        let id_of = |min: &[f32; 3], max: &[f32; 3]| -> Option<String> {
+            extra_ids
+                .iter()
+                .find(|((bmin, bmax), _)| *bmin == *min && *bmax == *max)
+                .map(|(_, id)| id.clone())
+        };
         let mut colliders: Vec<Collider> = Vec::new();
         for solid in &geom.solids {
             match &solid.shape {
-                Shape::Box { min, max } => colliders.push(box_collider(*min, *max)),
+                Shape::Box { min, max } => {
+                    let mut c = box_collider(*min, *max);
+                    c.layer = solid.layer;
+                    c.id = id_of(min, max);
+                    colliders.push(c);
+                }
                 Shape::Wedge { min, max, high } => {
                     let points = wedge_points(*min, *max, *high);
                     let hull_points: Vec<Vector> = points.iter().map(|p| vec(*p)).collect();
@@ -135,6 +184,9 @@ impl World {
                             pose: Pose::from_translation(Vector::ZERO),
                             min: *min,
                             max: *max,
+                            layer: solid.layer,
+                            door: false,
+                            id: id_of(min, max),
                         });
                     }
                 }
@@ -154,6 +206,9 @@ impl World {
                             pose: Pose::from_translation(Vector::ZERO),
                             min,
                             max,
+                            layer: solid.layer,
+                            door: false,
+                            id: None,
                         });
                     }
                 }
@@ -161,7 +216,10 @@ impl World {
         }
         for door in &geom.doors {
             if door.leaf {
-                colliders.push(leaf_collider(door));
+                let mut c = leaf_collider(door);
+                c.door = true;
+                c.id = Some(door.id.clone());
+                colliders.push(c);
             }
         }
 
@@ -332,12 +390,13 @@ fn aabb_overlaps(
         && max[2] >= c.min[2]
 }
 
-/// One shape-cast hit: the fraction of `delta` at impact and the world
-/// surface normal at it.
-#[derive(Clone, Copy)]
+/// One shape-cast hit: the fraction of `delta` at impact, the world
+/// surface normal at it, and the id of the collider hit (4.5 item 1).
+#[derive(Clone)]
 struct Hit {
     toi: f32,
     normal: [f32; 3],
+    id: Option<String>,
 }
 
 /// One capsule shape cast: from `pos` along `delta`, stopping at
@@ -352,9 +411,10 @@ struct Cast {
     target: f32,
     min_normal_y: f32,
     skip_parallel: bool,
+    layer_filter: LayerFilter,
 }
 
-/// The nearest hit of `cast`, over every collider.
+/// The nearest hit of `cast`, over every collider the filter passes.
 fn cast_nearest(world: &World, cast: &Cast) -> Option<Hit> {
     let vel = vec(cast.delta);
     let cap = capsule_shape(cast.height, cast.radius);
@@ -367,6 +427,9 @@ fn cast_nearest(world: &World, cast: &Cast) -> Option<Hit> {
     };
     let mut best: Option<Hit> = None;
     for c in &world.colliders {
+        if !passes_filter(c, cast.layer_filter) {
+            continue;
+        }
         if !aabb_overlaps(cast.pos, cast.height, cast.radius, vel, cast.target, c) {
             continue;
         }
@@ -390,17 +453,127 @@ fn cast_nearest(world: &World, cast: &Cast) -> Option<Hit> {
             let candidate = Hit {
                 toi: h.time_of_impact,
                 normal,
+                id: c.id.clone(),
             };
-            let better = match best {
-                None => true,
-                Some(b) => candidate.toi < b.toi,
-            };
-            if better {
+            if best.as_ref().is_none_or(|b| candidate.toi < b.toi) {
                 best = Some(candidate);
             }
         }
     }
     best
+}
+
+/// 4.5 item 1: the detection box cast — a cuboid of half extents `half`
+/// at `center`, rotated by `rot_y` around the up axis, swept along
+/// `delta`. Returns the nearest hit among the colliders the filter
+/// passes.
+fn box_cast(
+    world: &World,
+    center: [f32; 3],
+    half: [f32; 3],
+    rot_y: f32,
+    delta: [f32; 3],
+    filter: LayerFilter,
+) -> Option<Hit> {
+    let cuboid = Cuboid::new(vec(half));
+    let pose = Pose::from_parts(vec(center), Rot3::from_rotation_y(rot_y));
+    let vel = vec(delta);
+    let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+    let options = ShapeCastOptions {
+        max_time_of_impact: 1.0,
+        target_distance: 0.0,
+        stop_at_penetration: true,
+        compute_impact_geometry_on_penetration: true,
+    };
+    // World-space AABB of the rotated box, expanded by the sweep.
+    let (cos_a, sin_a) = (rot_y.cos().abs(), rot_y.sin().abs());
+    let ex = half[0] * cos_a + half[2] * sin_a;
+    let ez = half[0] * sin_a + half[2] * cos_a;
+    let min0 = [center[0] - ex, center[1] - half[1], center[2] - ez];
+    let max0 = [center[0] + ex, center[1] + half[1], center[2] + ez];
+    let min1 = add(min0, delta);
+    let max1 = add(max0, delta);
+    let mut best: Option<Hit> = None;
+    for c in &world.colliders {
+        if !passes_filter(c, filter) {
+            continue;
+        }
+        if min1[0] > c.max[0]
+            || max1[0] < c.min[0]
+            || min1[1] > c.max[1]
+            || max1[1] < c.min[1]
+            || min1[2] > c.max[2]
+            || max1[2] < c.min[2]
+        {
+            continue;
+        }
+        if let Some(h) = cast_shapes(
+            &pose,
+            vel,
+            &cuboid,
+            &c.pose,
+            Vector::ZERO,
+            c.geo.parry(),
+            options,
+        )
+        .unwrap_or_default()
+        {
+            let candidate = Hit {
+                toi: h.time_of_impact,
+                normal: [h.normal2.x, h.normal2.y, h.normal2.z],
+                id: c.id.clone(),
+            };
+            if best.as_ref().is_none_or(|b| candidate.toi < b.toi) {
+                best = Some(candidate);
+            }
+        }
+    }
+    let _ = dist;
+    best
+}
+
+/// 4.5 item 6: a sphere of `radius` swept from `pos` along `delta`
+/// must be free against the colliders the filter passes.
+fn sphere_cast_free(
+    world: &World,
+    pos: [f32; 3],
+    delta: [f32; 3],
+    radius: f32,
+    filter: LayerFilter,
+) -> bool {
+    let ball = Ball::new(radius);
+    let vel = vec(delta);
+    let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+    let pose = Pose::from_translation(vec(pos));
+    let options = ShapeCastOptions {
+        max_time_of_impact: 1.0,
+        target_distance: 0.0,
+        stop_at_penetration: true,
+        compute_impact_geometry_on_penetration: true,
+    };
+    for c in &world.colliders {
+        if !passes_filter(c, filter) {
+            continue;
+        }
+        if !aabb_overlaps(pos, 0.0, radius, vel, dist, c) {
+            continue;
+        }
+        if cast_shapes(
+            &pose,
+            vel,
+            &ball,
+            &c.pose,
+            Vector::ZERO,
+            c.geo.parry(),
+            options,
+        )
+        .unwrap_or_default()
+        .is_some()
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// 4.3 step 8: `move_and_slide` with skin width and at most
@@ -446,6 +619,7 @@ fn move_and_slide(
                 // move freely into the wall.
                 min_normal_y: -1.0,
                 skip_parallel: true,
+                layer_filter: LayerFilter::All,
             },
         ) {
             None => {
@@ -500,6 +674,21 @@ pub struct MoveInput<'a> {
     pub weapon_mass_kg: f32,
 }
 
+/// 4.5: a vault or climb in progress. `start` and `target` are stored at
+/// the start; the horizontal path is `lerp(start, target, t)` and the
+/// height is the quadratic Bézier `start → top + arc → target`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct VaultPath {
+    pub start: [f32; 3],
+    pub target: [f32; 3],
+    pub top: f32,
+    pub ticks: u32,
+    pub exit_dir: [f32; 3],
+    pub crouched: bool,
+    /// 4.5 item 1: the id of the collider the detection box hit.
+    pub id: Option<String>,
+}
+
 /// The simulated player body (4.1). `pos` is the bottom centre of the
 /// capsule; the quantised copies are the netcode form (1.12).
 #[derive(Clone, PartialEq, Debug)]
@@ -512,6 +701,11 @@ pub struct MotorState {
     pub stance_t: f32,
     /// 4.4: −1 (left) to +1 (right), already wall-limited.
     pub lean: f32,
+    /// 4.5: a vault or climb is in progress.
+    pub vaulting: bool,
+    /// 4.5: 0 at the start, 1 at the end.
+    pub vault_t: f32,
+    pub vault_path: Option<VaultPath>,
     pub sprinting: bool,
     pub sprint_released: bool,
     pub sprint_end_tick: u32,
@@ -538,6 +732,9 @@ impl MotorState {
             ground_normal: [0.0, 1.0, 0.0],
             stance_t: 0.0,
             lean: 0.0,
+            vaulting: false,
+            vault_t: 0.0,
+            vault_path: None,
             sprinting: false,
             sprint_released: true,
             sprint_end_tick: 0,
@@ -562,8 +759,8 @@ pub fn capsule_height(cfg: &Player, stance_t: f32) -> f32 {
     )
 }
 
-/// SPEC.md 4.3 — one tick of `step_move` without a vault. Pure: the new
-/// state depends only on the arguments.
+/// SPEC.md 4.3/4.5 — one tick of `step_move`. Pure: the new state
+/// depends only on the arguments.
 pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &World) -> MotorState {
     let buttons = input.input.buttons;
     let dt = DT;
@@ -571,8 +768,35 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
     let height_stand = cfg.body.height_stand as f32;
     let mut s = state.clone();
 
-    // 4.3 step 1: vault (4.5) — PLR-05. No vault exists yet, so the step
-    // order runs from step 2.
+    // 4.3 step 1: if a vault is active, advance it (4.5) and return. No
+    // collision is checked during the vault; `look` works, firing, aiming,
+    // reloading and leaning do not.
+    if s.vaulting
+        && let Some(path) = s.vault_path.clone()
+    {
+        s.vault_t += 1.0 / path.ticks as f32;
+        if s.vault_t >= 1.0 {
+            s.vaulting = false;
+            s.vault_t = 0.0;
+            s.vault_path = None;
+            s.pos = path.target;
+            s.vel = scale(path.exit_dir, cfg.vault.exit_speed as f32);
+            s.vel[1] = 0.0;
+            s.grounded = true;
+            s.ground_normal = [0.0, 1.0, 0.0];
+            s.fall_top_y = s.pos[1];
+            if path.crouched {
+                s.stance_t = 1.0;
+            }
+        } else {
+            s.pos = vault_position(&path, s.vault_t, cfg.vault.arc_point_above_top as f32);
+        }
+        s.quantised_pos = quantise_pos(s.pos);
+        s.quantised_vel = quantise_vel(s.vel);
+        s.prev_buttons = buttons;
+        s.tick = state.tick + 1;
+        return s;
+    }
 
     // 4.3 step 2: stance. Move `stance_t` towards 1 (crouched) or 0 by
     // `dt / 0.30`; standing up requires a clear full-height cast,
@@ -610,12 +834,15 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
             target: cfg.movement.skin_width as f32,
             min_normal_y: cos_walkable,
             skip_parallel: false,
+            layer_filter: LayerFilter::All,
         },
     );
     // "Vertical speed" is the speed along the ground normal: on a slope the
     // in-plane velocity carries a vertical component, and the ground check
     // must still ground the player (4.9 slope rows).
-    let normal_speed = ground_hit.map_or(0.0, |h| dot(s.vel, h.normal).abs());
+    let normal_speed = ground_hit
+        .as_ref()
+        .map_or(0.0, |h| dot(s.vel, h.normal).abs());
     s.grounded =
         ground_hit.is_some() && normal_speed <= cfg.movement.grounded_max_vertical_speed as f32;
     s.ground_normal = match ground_hit {
@@ -726,17 +953,44 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
             .max(-(cfg.movement.terminal_fall_speed as f32));
     }
 
-    // 4.3 step 7: `JUMP` edge. A vault would start here (4.5, PLR-05);
-    // else if grounded, not crouched and `stance_t = 0`, the vertical
-    // speed becomes 2.9 m/s. Jumping with too little stamina is allowed;
-    // the stamina goes to 0.
+    // 4.3 step 7: `JUMP` edge. A vault is possible with `move_y > 0`
+    // while grounded (4.5); else if grounded, not crouched and
+    // `stance_t = 0`, the vertical speed becomes 2.9 m/s. Jumping or
+    // vaulting with too little stamina is allowed; the stamina goes to 0.
     let jump_edge = buttons.has(Buttons::JUMP) && !state.prev_buttons.has(Buttons::JUMP);
     let mut jumped = false;
     if jump_edge && s.grounded && s.stance_t == 0.0 {
-        s.vel[1] = cfg.movement.jump_speed as f32;
-        s.stamina = (s.stamina - cfg.stamina.jump_cost as f32).max(0.0);
-        s.last_exertion_tick = s.tick;
-        jumped = true;
+        let path = if input.input.move_y > 0 {
+            detect_vault(&s, input, cfg, world)
+        } else {
+            None
+        };
+        if let Some(path) = path {
+            // 4.5 item 7: flags set, `vault_t = 0`, stamina reduced.
+            s.vaulting = true;
+            s.vault_t = 0.0;
+            s.vault_path = Some(path);
+            s.stamina = (s.stamina - cfg.stamina.vault_cost as f32).max(0.0);
+            s.last_exertion_tick = s.tick;
+            // "A vault or climb resets it" (fall damage).
+            s.fall_top_y = s.pos[1];
+            jumped = true;
+        }
+        if !s.vaulting {
+            s.vel[1] = cfg.movement.jump_speed as f32;
+            s.stamina = (s.stamina - cfg.stamina.jump_cost as f32).max(0.0);
+            s.last_exertion_tick = s.tick;
+            jumped = true;
+        }
+    }
+    if s.vaulting {
+        // The vault starts at the press position; the path is followed
+        // from the next tick (4.3 step 1). No movement this tick.
+        s.quantised_pos = quantise_pos(s.pos);
+        s.quantised_vel = quantise_vel(s.vel);
+        s.prev_buttons = buttons;
+        s.tick = state.tick + 1;
+        return s;
     }
 
     // 4.3 step 8: move_and_slide.
@@ -770,6 +1024,7 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
                 target: cfg.movement.skin_width as f32,
                 min_normal_y: cos_walkable,
                 skip_parallel: false,
+                layer_filter: LayerFilter::All,
             },
         );
         // The + 0.02 m margin absorbs measurement noise: a resting capsule
@@ -809,6 +1064,7 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
                         target: skin,
                         min_normal_y: cos_walkable,
                         skip_parallel: false,
+                        layer_filter: LayerFilter::All,
                     },
                 );
                 let walkable = wcast.is_some_and(|_| {
@@ -835,6 +1091,7 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
                     target: skin,
                     min_normal_y: -1.0,
                     skip_parallel: false,
+                    layer_filter: LayerFilter::All,
                 },
             );
             let settled_a = hit.map(|hit| {
@@ -873,6 +1130,7 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
                             target: skin,
                             min_normal_y: cos_walkable,
                             skip_parallel: false,
+                            layer_filter: LayerFilter::All,
                         },
                     );
                     let settled =
@@ -903,6 +1161,7 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
                 target: cfg.movement.skin_width as f32,
                 min_normal_y: 0.0,
                 skip_parallel: false,
+                layer_filter: LayerFilter::All,
             },
         ) {
             s.pos[1] -= hit.toi * snap;
@@ -984,6 +1243,200 @@ pub fn step_move(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
     s.prev_buttons = buttons;
     s.tick = state.tick + 1;
     s
+}
+
+/// Seconds to ticks, rounded up (1.12: `round(s · 64)` with a minimum of
+/// one tick; the vault completes at the last tick inside the duration).
+fn duration_ticks(seconds: f32) -> u32 {
+    ((seconds * TICK_HZ as f32).ceil().max(1.0)) as u32
+}
+
+/// 4.5: the position on the vault path at `t`. Horizontal: lerp from
+/// `start` to `target`; height: `(1−t)² · start + 2t(1−t) · (top + arc) +
+/// t² · target`.
+fn vault_position(path: &VaultPath, t: f32, arc: f32) -> [f32; 3] {
+    let x = lerp(path.start[0], path.target[0], t);
+    let z = lerp(path.start[2], path.target[2], t);
+    let control = path.top + arc;
+    let y = (1.0 - t) * (1.0 - t) * path.start[1]
+        + 2.0 * t * (1.0 - t) * control
+        + t * t * path.target[1];
+    [x, y, z]
+}
+
+/// 4.5 detection and target. Returns `None` when neither a vault nor a
+/// climb is possible. The seven items run in order; any failure ends the
+/// vault.
+fn detect_vault(
+    state: &MotorState,
+    input: &MoveInput,
+    cfg: &Player,
+    world: &World,
+) -> Option<VaultPath> {
+    let v = &cfg.vault;
+    let yaw = input.view_yaw_deg * DEG_TO_RAD;
+    let f = [sin(yaw), 0.0, -cos(yaw)];
+    let radius = cfg.body.capsule_radius as f32;
+    let height_stand = cfg.body.height_stand as f32;
+    let height_crouch = cfg.body.height_crouch as f32;
+    let feet = state.pos;
+    let ahead = v.detection_ahead as f32;
+
+    // Item 1: the detection box cast — 0.50 wide, 0.85 high, 0.02 deep,
+    // centre 0.825 high, from the capsule axis along f, 0.85 long.
+    // Only layer World is tested. The hit gives the front face distance
+    // h and the vault id.
+    let centre = [feet[0], feet[1] + 0.825, feet[2]];
+    let hit = box_cast(
+        world,
+        centre,
+        [0.25, 0.425, 0.01],
+        std::f32::consts::PI - yaw,
+        scale(f, ahead),
+        LayerFilter::WorldOnly,
+    )?;
+    let h = hit.toi * ahead;
+    if h <= 1e-4 {
+        return None;
+    }
+    let face = add(feet, scale(f, h));
+
+    // Item 2: the top ray. Down at h + 0.05 from height_stand to
+    // detection_height_min. Starting inside a solid or hitting nothing
+    // ends the vault.
+    let top_cast = cast_nearest(
+        world,
+        &Cast {
+            pos: [
+                face[0] + f[0] * 0.05,
+                feet[1] + height_stand,
+                face[2] + f[2] * 0.05,
+            ],
+            height: 0.01,
+            radius: 0.005,
+            delta: [0.0, -(height_stand - v.detection_height_min as f32), 0.0],
+            target: 0.0,
+            min_normal_y: -1.0,
+            skip_parallel: false,
+            layer_filter: LayerFilter::WorldOnly,
+        },
+    )?;
+    let top_y =
+        feet[1] + height_stand - top_cast.toi * (height_stand - v.detection_height_min as f32);
+    let obstacle_height = top_y - feet[1];
+    // The range is inclusive; the tolerance absorbs float noise at the
+    // 1.25 m boundary.
+    if !(obstacle_height >= v.obstacle_height_min as f32 - 1e-4
+        && obstacle_height <= v.obstacle_height_max as f32 + 1e-4)
+    {
+        return None;
+    }
+
+    // Item 3: the depth rays. Down from top + 0.05 at h + 0.05k for
+    // k = 1..15; the first k that hits nothing within 0.15 gives
+    // depth 0.05 · (k − 1). None does: deeper than depth_to_vault →
+    // climb.
+    let mut depth = f32::MAX;
+    for k in 1u32..=15 {
+        let miss = cast_nearest(
+            world,
+            &Cast {
+                pos: [
+                    face[0] + f[0] * (0.05 * k as f32),
+                    top_y + 0.05,
+                    face[2] + f[2] * (0.05 * k as f32),
+                ],
+                height: 0.01,
+                radius: 0.005,
+                delta: [0.0, -0.15, 0.0],
+                target: 0.0,
+                min_normal_y: -1.0,
+                skip_parallel: false,
+                layer_filter: LayerFilter::WorldOnly,
+            },
+        )
+        .is_none();
+        if miss {
+            depth = 0.05 * (k - 1) as f32;
+            break;
+        }
+    }
+    let climbing = depth > v.depth_to_vault as f32;
+
+    // Item 4 (vault only): the ground at the target must be at most
+    // 1.5 m below the feet.
+    let target = if climbing {
+        [face[0] + f[0] * 0.35, top_y, face[2] + f[2] * 0.35]
+    } else {
+        let ground = cast_nearest(
+            world,
+            &Cast {
+                pos: [
+                    face[0] + f[0] * (depth + 0.35),
+                    top_y,
+                    face[2] + f[2] * (depth + 0.35),
+                ],
+                height: 0.01,
+                radius: 0.005,
+                delta: [0.0, -(top_y - feet[1] + 1.5), 0.0],
+                target: 0.0,
+                min_normal_y: -1.0,
+                skip_parallel: false,
+                layer_filter: LayerFilter::WorldOnly,
+            },
+        )?;
+        let ground_y = top_y - ground.toi * (top_y - feet[1] + 1.5);
+        if ground_y < feet[1] - 1.5 {
+            return None;
+        }
+        [
+            face[0] + f[0] * (depth + 0.35),
+            ground_y,
+            face[2] + f[2] * (depth + 0.35),
+        ]
+    };
+
+    // Item 5: the landing check. The standing capsule raised 0.02 must
+    // touch nothing; else the crouched capsule is tried and the vault
+    // ends crouched with stance 1.
+    let raised = [target[0], target[1] + 0.02, target[2]];
+    let crouched = if world.capsule_clear(raised, height_stand, radius) {
+        false
+    } else if world.capsule_clear(raised, height_crouch, radius) {
+        true
+    } else {
+        return None;
+    };
+
+    // Item 6: sphere cast of 0.20 from the camera position to the point
+    // 0.90 above the obstacle top must be free against World and Door.
+    let camera = camera_position(feet, state.stance_t, input.view_yaw_deg, state.lean, cfg);
+    let endpoint = [target[0], top_y + 0.90, target[2]];
+    if !sphere_cast_free(
+        world,
+        camera,
+        sub(endpoint, camera),
+        0.20,
+        LayerFilter::WorldAndDoors,
+    ) {
+        return None;
+    }
+
+    // Item 7 is done by the caller: flags, `vault_t = 0`, stamina.
+    let ticks = duration_ticks(if climbing {
+        v.duration_climb as f32
+    } else {
+        v.duration_vault as f32
+    });
+    Some(VaultPath {
+        start: feet,
+        target,
+        top: top_y,
+        ticks,
+        exit_dir: f,
+        crouched,
+        id: hit.id,
+    })
 }
 
 /// 4.7 "Camera position (simulation)": body position + camera height for
@@ -1069,9 +1522,8 @@ pub fn step_lean(state: &MotorState, input: &MoveInput, cfg: &Player, world: &Wo
     } else {
         -1.0
     };
-    // Not possible while sprinting, vaulting or in air.
-    let vaulting = false; // 4.5, PLR-05
-    if s.sprinting || vaulting || !s.grounded {
+    // Not possible while sprinting, vaulting or in air (4.4).
+    if s.sprinting || s.vaulting || !s.grounded {
         target = 0.0;
     }
     let step = DT / cfg.lean.full_lean_time as f32;
