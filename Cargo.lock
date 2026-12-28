@@ -10060,6 +10060,7 @@ dependencies = [
  "tracing-subscriber",
  "ufg_core",
  "ufg_map",
+ "ufg_testkit",
 ]
 
 [[package]]

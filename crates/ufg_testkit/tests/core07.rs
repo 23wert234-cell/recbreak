@@ -74,12 +74,16 @@ fn input_player_replays_recorded_inputs() {
                 buttons: 3,
                 mouse_x: 5,
                 mouse_y: -5,
+                move_x: 0,
+                move_y: 0,
             },
             input::RecordedInput {
                 tick: 3,
                 buttons: 0,
                 mouse_x: 0,
                 mouse_y: 0,
+                move_x: 0,
+                move_y: 0,
             },
         ],
     };
@@ -91,7 +95,9 @@ fn input_player_replays_recorded_inputs() {
             tick: 1,
             buttons: 3,
             mouse_x: 5,
-            mouse_y: -5
+            mouse_y: -5,
+            move_x: 0,
+            move_y: 0
         }
     );
     assert_eq!(player.input_for(2), input::RecordedInput::zero(2));
@@ -116,6 +122,8 @@ fn replayed_state_bytes(ticks: u32) -> Vec<u8> {
                 buttons: tick,
                 mouse_x: (tick % 7) as i16,
                 mouse_y: -((tick % 5) as i16),
+                move_x: 0,
+                move_y: 0,
             });
         }
         tick += 1;
