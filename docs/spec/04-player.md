@@ -126,7 +126,7 @@ Detection, with `f` = horizontal view direction and heights above the player's f
 3. Depth: rays down from 0.05 m above the top at `h + 0.05·k`, `k` = 1 to 15. The first `k` whose ray hits nothing within 0.15 m gives the depth `0.05·(k − 1)`, rounded to 0.05 m. No such `k`: deeper than 0.70 m, so climb.
 4. Vault only: ray down at the target from the top height. The ground must be found at most 1.5 m below the feet.
 5. A standing capsule raised by 0.02 m at the target must touch nothing in `World`, `Door` and `PlayerClip`. If it does, try a crouched one; the player then ends crouched and `stance` is 1.
-6. A sphere cast of radius 0.20 m from the camera position to the point 0.90 m above the target, against `World` and `Door`, must be free.
+6. A sphere cast of radius 0.20 m from the camera position to the point 0.90 m above the obstacle top, against `World` and `Door`, must be free.
 7. `flags` vaulting or climbing is set, `vault_t` = 0, stamina is reduced.
 
 ## 4.6 Free aim

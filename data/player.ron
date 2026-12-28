@@ -56,7 +56,7 @@
         wall_cast_radius: 0.14,
     ),
     vault: (
-        detection_ahead: 0.55,
+        detection_ahead: 0.85,
         detection_height_min: 0.40,
         detection_height_max: 1.25,
         obstacle_height_min: 0.45,
