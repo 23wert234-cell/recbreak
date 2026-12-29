@@ -298,7 +298,7 @@ fn push_box(min: [f32; 3], max: [f32; 3], translation: [f32; 3], out: &mut MeshB
     let h = [x0, y1, z1];
     push_quad(a, b, f, e, [0.0, -1.0, 0.0], translation, out);
 
-    push_quad(e, f, g, h, [0.0, 1.0, 0.0], translation, out);
+    push_quad(d, h, g, c, [0.0, 1.0, 0.0], translation, out);
 
     push_quad(a, e, h, d, [-1.0, 0.0, 0.0], translation, out);
 
@@ -335,20 +335,21 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut
     match high {
         crate::mapbin::Side::North => {
             push_quad(
-                [x0, y0, z0],
                 [x1, y0, z0],
-                [x1, y1, z0],
+                [x0, y0, z0],
                 [x0, y1, z0],
+                [x1, y1, z0],
                 [0.0, 0.0, -1.0],
                 [0.0; 3],
                 out,
             );
+            let ny = normalize([0.0, z1 - z0, y1 - y0]);
             push_quad(
                 [x0, y1, z0],
-                [x1, y1, z0],
-                [x1, y0, z1],
                 [x0, y0, z1],
-                [0.0, y1 - y0, z1 - z0],
+                [x1, y0, z1],
+                [x1, y1, z0],
+                ny,
                 [0.0; 3],
                 out,
             );
@@ -369,20 +370,21 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut
         }
         crate::mapbin::Side::South => {
             push_quad(
-                [x1, y0, z1],
                 [x0, y0, z1],
-                [x0, y1, z1],
+                [x1, y0, z1],
                 [x1, y1, z1],
+                [x0, y1, z1],
                 [0.0, 0.0, 1.0],
                 [0.0; 3],
                 out,
             );
+            let ny = normalize([0.0, z1 - z0, y0 - y1]);
             push_quad(
                 [x0, y1, z1],
-                [x0, y0, z0],
-                [x1, y0, z0],
                 [x1, y1, z1],
-                [0.0, y1 - y0, z0 - z1],
+                [x1, y0, z0],
+                [x0, y0, z0],
+                ny,
                 [0.0; 3],
                 out,
             );
@@ -403,34 +405,35 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut
         }
         crate::mapbin::Side::West => {
             push_quad(
-                [x0, y0, z1],
                 [x0, y0, z0],
-                [x0, y1, z0],
+                [x0, y0, z1],
                 [x0, y1, z1],
+                [x0, y1, z0],
                 [-1.0, 0.0, 0.0],
                 [0.0; 3],
                 out,
             );
+            let ny = normalize([y1 - y0, x1 - x0, 0.0]);
             push_quad(
                 [x0, y1, z0],
-                [x1, y0, z0],
-                [x1, y0, z1],
                 [x0, y1, z1],
-                [x1 - x0, y1 - y0, 0.0],
+                [x1, y0, z1],
+                [x1, y0, z0],
+                ny,
                 [0.0; 3],
                 out,
             );
             push_tri(
                 [x0, y0, z0],
-                [x1, y0, z0],
                 [x0, y1, z0],
+                [x1, y0, z0],
                 [0.0, 0.0, -1.0],
                 out,
             );
             push_tri(
                 [x0, y0, z1],
-                [x0, y1, z1],
                 [x1, y0, z1],
+                [x0, y1, z1],
                 [0.0, 0.0, 1.0],
                 out,
             );
@@ -438,33 +441,34 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut
         crate::mapbin::Side::East => {
             push_quad(
                 [x1, y0, z0],
-                [x1, y0, z1],
-                [x1, y1, z1],
                 [x1, y1, z0],
+                [x1, y1, z1],
+                [x1, y0, z1],
                 [1.0, 0.0, 0.0],
                 [0.0; 3],
                 out,
             );
+            let ny = normalize([y1 - y0, x0 - x1, 0.0]);
             push_quad(
                 [x1, y1, z0],
-                [x0, y0, z0],
-                [x0, y0, z1],
                 [x1, y1, z1],
-                [x0 - x1, y1 - y0, 0.0],
+                [x0, y0, z1],
+                [x0, y0, z0],
+                ny,
                 [0.0; 3],
                 out,
             );
             push_tri(
                 [x1, y0, z0],
-                [x1, y1, z0],
                 [x0, y0, z0],
+                [x1, y1, z0],
                 [0.0, 0.0, -1.0],
                 out,
             );
             push_tri(
                 [x1, y0, z1],
-                [x0, y0, z1],
                 [x1, y1, z1],
+                [x0, y0, z1],
                 [0.0, 0.0, 1.0],
                 out,
             );
@@ -475,7 +479,7 @@ fn push_wedge(min: [f32; 3], max: [f32; 3], high: crate::mapbin::Side, out: &mut
 /// One triangle with a flat normal, a tangent and UV0 from the world
 /// position, then one triangle index triplet.
 fn push_tri(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3], normal: [f32; 3], out: &mut MeshBuf) {
-    let base = out.positions.len() as u32;
+    let base = (out.positions.len() / 3) as u32;
     for p in [p0, p1, p2] {
         out.positions.extend_from_slice(&p);
         out.normals.extend_from_slice(&normal);
@@ -503,7 +507,7 @@ fn push_quad(
     translation: [f32; 3],
     out: &mut MeshBuf,
 ) {
-    let base = out.positions.len() as u32;
+    let base = (out.positions.len() / 3) as u32;
     for p in [p0, p1, p2, p3] {
         out.positions.extend_from_slice(&p);
         out.normals.extend_from_slice(&normal);
@@ -519,6 +523,11 @@ fn push_quad(
     }
     out.indices
         .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
+
+fn normalize(v: [f32; 3]) -> [f32; 3] {
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    [v[0] / len, v[1] / len, v[2] / len]
 }
 
 fn dominant(normal: [f32; 3]) -> usize {
@@ -588,6 +597,103 @@ mod tests {
         // (36 indices) and 24 vertices per box.
         assert_eq!(proxy.indices.len(), 5 * 36);
         assert_eq!(proxy.positions.len(), 5 * 24 * 3);
+    }
+
+    /// Bug #46: every box has 12 triangles, 2 per each of 6 directions.
+    #[test]
+    fn box_has_12_triangles_2_per_direction() {
+        let mut out = MeshBuf {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            tangents: Vec::new(),
+            uv: Vec::new(),
+            indices: Vec::new(),
+        };
+        push_box([0.0, 0.0, 0.0], [2.0, 1.0, 3.0], [0.0; 3], &mut out);
+        assert_eq!(out.indices.len(), 36, "one box is 12 triangles");
+        let dirs = [
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+        ];
+        for dir in dirs {
+            let n = out
+                .indices
+                .chunks(3)
+                .filter(|t| {
+                    let normal = [
+                        out.normals[t[0] as usize * 3],
+                        out.normals[t[0] as usize * 3 + 1],
+                        out.normals[t[0] as usize * 3 + 2],
+                    ];
+                    let dot: f32 = normal.iter().zip(dir).map(|(a, b)| a * b).sum::<f32>();
+                    dot > 0.99
+                })
+                .count();
+            assert_eq!(n, 2, "direction {dir:?} has {n} triangles, want 2");
+        }
+    }
+
+    /// Bug #46: every wedge (one per Side) has valid indices, outward
+    /// triangles and unit normals.
+    #[test]
+    fn wedges_face_outward_with_unit_normals() {
+        for side in [
+            crate::mapbin::Side::North,
+            crate::mapbin::Side::South,
+            crate::mapbin::Side::West,
+            crate::mapbin::Side::East,
+        ] {
+            let mut out = MeshBuf {
+                positions: Vec::new(),
+                normals: Vec::new(),
+                tangents: Vec::new(),
+                uv: Vec::new(),
+                indices: Vec::new(),
+            };
+            push_wedge([1.0, 0.0, 2.0], [5.0, 2.0, 6.0], side, &mut out);
+            let vertices = out.positions.len() / 3;
+            for t in out.indices.chunks(3) {
+                for &i in t {
+                    assert!((i as usize) < vertices, "{side:?} index {i}");
+                }
+                let p = |k: u32| {
+                    let k = k as usize;
+                    [
+                        out.positions[k * 3],
+                        out.positions[k * 3 + 1],
+                        out.positions[k * 3 + 2],
+                    ]
+                };
+                let n = [
+                    out.normals[t[0] as usize * 3],
+                    out.normals[t[0] as usize * 3 + 1],
+                    out.normals[t[0] as usize * 3 + 2],
+                ];
+                let u: [f32; 3] = [
+                    p(t[1])[0] - p(t[0])[0],
+                    p(t[1])[1] - p(t[0])[1],
+                    p(t[1])[2] - p(t[0])[2],
+                ];
+                let v: [f32; 3] = [
+                    p(t[2])[0] - p(t[0])[0],
+                    p(t[2])[1] - p(t[0])[1],
+                    p(t[2])[2] - p(t[0])[2],
+                ];
+                let cross = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                let dot: f32 = cross.iter().zip(n).map(|(a, b)| a * b).sum();
+                assert!(dot > 0.0, "{side:?} triangle faces inward");
+                let len: f32 = n.iter().map(|a| a * a).sum::<f32>().sqrt();
+                assert!((len - 1.0).abs() < 0.001, "{side:?} normal length {len}");
+            }
+        }
     }
 
     /// Every cooked map carries the shadow proxy mesh (6.7.5).
