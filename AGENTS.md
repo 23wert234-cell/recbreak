@@ -45,6 +45,13 @@ Picture of the game, if you can look at images:
 xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --smoke-test 10 & sleep 7; import -window root /tmp/ufg.png; wait'
 ```
 
+The exit code of the game is not enough; the picture must show content:
+
+```bash
+xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --sandbox depot --smoke-test 20 & P=$!; sleep 15; import -window root depot.png; wait $P'
+cargo run -p xtask -- check-picture depot.png
+```
+
 To fix a bug: first write the test from the issue and see it fail, then fix the code, then see it pass. Say in the PR that you saw both.
 
 If one of these programs is missing and you cannot install it, open an issue with the label `needs-human` that names it. Do not leave the check out.

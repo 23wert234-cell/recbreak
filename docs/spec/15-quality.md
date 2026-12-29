@@ -90,12 +90,13 @@ GitHub Actions, on every pull request and on `main`.
 | Job | System | Steps |
 |---|---|---|
 | `lint` | ubuntu-24.04 | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `xtask lint-deps`, `xtask lint-assets`, `cargo deny check` |
-| `test-linux` | ubuntu-24.04 | Install `pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers`; `xtask placeholders`; `cargo nextest run --workspace`; then the real game: `xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10` must exit with code 0 |
+| `test-linux` | ubuntu-24.04 | Install `pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers`; `xtask placeholders`; cook `depot` and `testbox`; `cargo nextest run --workspace`; then the real game: `xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10` must exit with code 0 |
 | `test-windows` | windows-2025 | `xtask placeholders`; `cargo nextest run --workspace` without image tests |
 | `server-size` | ubuntu-24.04 | `cargo tree -p ufg-server` check (1.2) |
 | `bench-server` | ubuntu-24.04 | `bench_server`; fails above 2 × the limit in 3.9 |
 
 - CI does not download Git LFS files. Tests run on placeholders.
+- Bug #50: the exit code of `ufg` does not prove the game shows anything. `test-linux` also takes a picture of the running game with `import -window root` and runs `xtask check-picture <file.png>`, which fails when more than 5 % of the pixels are the clear colour `#0B0D0C` (each channel +-4) or when fewer than 3 % of the pixels differ by more than 16 in one channel from the most common colour. The job runs this for `depot` and `testbox` (`ufg --sandbox <map> --smoke-test 20`) and uploads the pictures as an artifact.
 - A CI job runs only the commands that exist. The task that creates a command also adds it to CI: `xtask lint-deps` in CORE-03, `xtask placeholders` in ASSET-01, `xtask lint-assets` in ASSET-03, the `bench-server` job in QA-02.
 - `cargo deny` allows the licences MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, CC0-1.0, MPL-2.0, OFL-1.1, BSL-1.0, CDLA-Permissive-2.0. Any other licence needs a new row here.
 - `main` is protected: all jobs must pass.
@@ -131,3 +132,4 @@ GitHub Actions, on every pull request and on `main`.
 | A task that changes the client passes `ufg --smoke-test 10` with the feature active in the first state after `Boot`, or in `InMatch` once `--map` exists | Headless tests do not find missing plugins or features |
 | A visual result that no test can judge is listed under "NOT VERIFIED" in the pull request | Honest status |
 | A test never depends on the time a machine needs. Time limits are checked by the benchmark (15.2) only. Exception: a limit written in chapter 16, with 5 times the limit in CI | No random failures |
+| A test of a player action starts with the real key or mouse message. A test of a file that is drawn reads the real bytes of the file | Bug #50: a test that calls a helper instead of the real input, or that trusts a generated file, passes while the game is broken |
