@@ -74,29 +74,29 @@ fn console_commands_answer_one_line() {
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
 
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "map depot"),
+        ufg::run_console_line(&mut app, "map depot"),
         "map depot loaded"
     );
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "timescale 2"),
+        ufg::run_console_line(&mut app, "timescale 2"),
         "timescale 2"
     );
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "timescale 5"),
+        ufg::run_console_line(&mut app, "timescale 5"),
         "timescale <0.1 to 4>: value out of range"
     );
-    let on = ufg::sandbox::run_console_line(&mut app, "show_rooms");
+    let on = ufg::run_console_line(&mut app, "show_rooms");
     assert!(on.starts_with("show_rooms on, room D01"), "{on}");
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "show_rooms"),
+        ufg::run_console_line(&mut app, "show_rooms"),
         "show_rooms off"
     );
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "bogus"),
-        "unknown console command `bogus`"
+        ufg::run_console_line(&mut app, "bogus"),
+        "unknown command: bogus"
     );
 
-    let log = app.world().resource::<ufg::sandbox::ConsoleLog>();
+    let log = app.world().resource::<ufg::ConsoleLog>();
     assert_eq!(log.0.len(), 6);
 }
 
@@ -108,7 +108,7 @@ fn map_command_reloads_the_map() {
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
     app.world_mut().resource_mut::<MatchSim>().player.pos = [10.0, 0.05, 5.0];
     assert_eq!(
-        ufg::sandbox::run_console_line(&mut app, "map depot"),
+        ufg::run_console_line(&mut app, "map depot"),
         "map depot loaded"
     );
     let sim = app.world().resource::<MatchSim>();

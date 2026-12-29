@@ -242,12 +242,17 @@ pub fn collect_input(
     current.0 = collector.collect(&raw, 1.0);
 }
 
-/// Install input collection into the app (PLR-01).
+/// Install input collection into the app (PLR-01). 13.7: while the console
+/// is open, no input reaches the game — the collection is skipped.
 pub fn install_input(app: &mut App) -> &mut App {
     app.init_resource::<InputCollector>()
         .init_resource::<CurrentInput>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_message::<MouseMotion>()
-        .add_systems(Update, collect_input)
+        .add_systems(
+            Update,
+            collect_input.run_if(crate::console::game_input_allowed),
+        );
+    app
 }
