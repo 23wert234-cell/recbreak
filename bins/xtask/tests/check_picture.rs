@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Bug #50: `xtask check-picture` must fail on pictures that show nothing.
 //! The three pictures the issue names: only the clear colour, only one other
 //! colour, and a picture with real content.
