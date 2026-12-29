@@ -72,6 +72,8 @@ fn scripted_input_walks_from_d01_to_d02() {
 #[test]
 fn console_commands_answer_one_line() {
     let mut app = headless_with_assets();
+    // Bug #49: the console comes from the shell, not the sandbox.
+    ufg::console::install_console(&mut app);
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
 
     assert_eq!(
@@ -106,6 +108,8 @@ fn console_commands_answer_one_line() {
 #[test]
 fn map_command_reloads_the_map() {
     let mut app = headless_with_assets();
+    // Bug #49: the console comes from the shell, not the sandbox.
+    ufg::console::install_console(&mut app);
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
     app.world_mut().resource_mut::<MatchSim>().player.pos = [10.0, 0.05, 5.0];
     assert_eq!(

@@ -188,6 +188,8 @@ fn command_table_matches_tasks() {
 
     // CORE-09 and PLR-02 are merged: those commands do something.
     let mut app = headless_with_assets();
+    // Bug #49: the console comes from the shell, not the sandbox.
+    ufg::console::install_console(&mut app);
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
     assert_ne!(run_console_line(&mut app, "map depot"), "not available yet");
     assert_ne!(
@@ -358,6 +360,8 @@ fn console_window_matches_spec() {
 #[test]
 fn noclip_flies_at_six_metres_per_second() {
     let mut app = headless_with_assets();
+    // Bug #49: the console comes from the shell, not the sandbox.
+    ufg::console::install_console(&mut app);
     ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
     assert_eq!(run_console_line(&mut app, "noclip"), "noclip on");
 
