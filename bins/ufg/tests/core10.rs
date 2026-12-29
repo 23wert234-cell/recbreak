@@ -274,6 +274,13 @@ fn history_walks_typed_lines() {
 fn no_input_reaches_game_while_open() {
     let mut app = build_headless_app();
     install_shell(&mut app);
+    // Bug #47: input is collected per tick, so every frame must advance
+    // time by exactly one tick (1/64 s).
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1.0 / f64::from(ufg_core::tick::TICK_HZ)),
+    ));
+    // The first frame warms the clock up (its delta is zero).
+    app.update();
 
     // With the console closed, `W` reaches the game.
     app.world_mut()

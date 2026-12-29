@@ -348,7 +348,8 @@ fn console_ui(
 
 /// The [`CurrentInput`] of the frame is untouched while the console is open
 /// (13.7: no input reaches the game). Used as the `run_if` of the input
-/// collection.
+/// collection. Bug #47: the collection runs in release builds too — only
+/// the console itself is compiled out.
 pub fn game_input_allowed(open: Res<ConsoleOpen>) -> bool {
-    crate::CONSOLE_ENABLED && !open.0
+    !open.0
 }

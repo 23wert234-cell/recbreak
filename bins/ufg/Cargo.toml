@@ -70,5 +70,6 @@ bevy = { workspace = true, features = ["statically-linked-dxc"] }
 
 [dev-dependencies]
 ufg_testkit = { workspace = true }
+ufg-cook = { workspace = true }
 insta = { workspace = true }
 image = { workspace = true }

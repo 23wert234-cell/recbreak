@@ -75,6 +75,9 @@ impl Default for ViewPlayer {
 /// smoothing of 4.7. One instance per rendered client.
 #[derive(Resource, Default)]
 pub struct CameraMotion {
+    /// Cumulative mouse counts already shown by [`place_view_camera`]
+    /// (bug #47: the camera shows every count exactly once).
+    pub shown_mouse: [i64; 2],
     pub step_phase: f32,
     pub step_offset: f32,
     pub grounded_streak: u32,
