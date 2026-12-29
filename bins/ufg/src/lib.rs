@@ -14,9 +14,10 @@ use bevy::state::app::StatesPlugin;
 use bevy::window::WindowResizeConstraints;
 use thiserror::Error;
 
+pub mod console;
 pub mod input;
 pub mod sandbox;
-pub use sandbox::{ConsoleLog, run_console_line};
+pub use console::{ConsoleLog, run_console_line};
 
 /// SPEC.md 1.8 app states, in spec order.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -88,7 +89,8 @@ pub struct ConsoleOpen(pub bool);
 #[derive(Debug, Error, PartialEq)]
 pub enum ConsoleError {
     /// The line is empty or its first word is not a console command.
-    #[error("unknown console command `{0}`")]
+    /// 13.7: the answer of an unknown command is `unknown command: <name>`.
+    #[error("unknown command: {0}")]
     UnknownCommand(String),
 }
 
@@ -271,6 +273,7 @@ pub fn install_shell(app: &mut App) -> &mut App {
             Update,
             toggle_scoreboard.run_if(in_state(AppState::InMatch)),
         );
+    console::install_console(app);
     input::install_input(app);
     app
 }

@@ -80,6 +80,8 @@ pub struct MatchSim {
     pub ads_t: f32,
     /// Gate: zero movement and fire while dead (1.7). Damage arrives in M2.
     pub dead: bool,
+    /// 13.7 `noclip` (PLR-02): the own Body flies without collision.
+    pub noclip: bool,
 }
 
 impl MatchSim {
@@ -112,6 +114,7 @@ impl MatchSim {
             },
             ads_t: 0.0,
             dead: false,
+            noclip: false,
         }
     }
 
@@ -140,6 +143,20 @@ impl MatchSim {
 const UNIT_DEG: f32 = 0.005;
 /// The tick length in seconds (1.6: 64 Hz).
 const TICK_S: f32 = 1.0 / 64.0;
+/// 13.7 `noclip` (PLR-02): the own Body flies at 6 m/s.
+pub const NOCLIP_SPEED_MPS: f32 = 6.0;
+
+/// 1.12: the forward vector of yaw and pitch, `(sin yaw · cos pitch,
+/// sin pitch, −cos yaw · cos pitch)`.
+pub fn forward_of(yaw_deg: f32, pitch_deg: f32) -> Vec3 {
+    let yaw = yaw_deg.to_radians();
+    let pitch = pitch_deg.to_radians();
+    Vec3::new(
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        -yaw.cos() * pitch.cos(),
+    )
+}
 
 /// Set 1, Input: the tick input (1.7). Clients send a
 /// `PlayerInputMessage`; bots write theirs in M2. Without a new message
@@ -208,14 +225,29 @@ fn move_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
         sim.door_closed[index] = doors[index].leaf && !sim.door_sims[index].state.open;
     }
 
-    let move_input = MoveInput {
-        input: &active.0,
-        view_yaw_deg,
-        ads_t: sim.ads_t,
-        weapon_mass_kg: 0.0,
-    };
-    let stepped = step_move(&sim.player.clone(), &move_input, &sim.cfg, &sim.world);
-    sim.player = step_lean(&stepped, &move_input, &sim.cfg, &sim.world);
+    if sim.noclip {
+        // 13.7 `noclip` (PLR-02): fly at 6 m/s in the view direction,
+        // without collision; again: off.
+        let dir = forward_of(sim.aim.view_yaw_deg, sim.aim.view_pitch_deg);
+        let step = (dir * (NOCLIP_SPEED_MPS * TICK_S)).to_array();
+        for (p, s) in sim.player.pos.iter_mut().zip(step) {
+            *p += s;
+        }
+        sim.player.vel = [0.0; 3];
+        sim.player.grounded = false;
+        sim.player.prev_buttons = active.0.buttons;
+        sim.player.quantised_pos = ufg_core::quant::quantise_pos(sim.player.pos);
+        sim.player.quantised_vel = ufg_core::quant::quantise_vel(sim.player.vel);
+    } else {
+        let move_input = MoveInput {
+            input: &active.0,
+            view_yaw_deg,
+            ads_t: sim.ads_t,
+            weapon_mass_kg: 0.0,
+        };
+        let stepped = step_move(&sim.player.clone(), &move_input, &sim.cfg, &sim.world);
+        sim.player = step_lean(&stepped, &move_input, &sim.cfg, &sim.world);
+    }
     if let Some(dummy) = sim.dummy.take() {
         let idle = PlayerInput {
             move_x: 0,
