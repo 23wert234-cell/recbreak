@@ -94,6 +94,7 @@ impl Plugin for RenderPlugin {
             .init_resource::<CameraSettings>()
             .init_resource::<ViewPlayer>()
             .init_resource::<CameraMotion>()
+            .init_resource::<MousePending>()
             .init_resource::<ViewData>()
             .add_plugins(Material2dPlugin::<LensMaterial>::default())
             .add_systems(Startup, setup_two_cameras)
