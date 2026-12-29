@@ -34,7 +34,8 @@ fn node_names(json: &serde_json::Value) -> BTreeSet<String> {
 }
 
 /// The mesh names the 12.8 output table requires: one per room and surface
-/// (Opening excluded) plus one per door leaf.
+/// (Opening excluded), one per door leaf, and the `shadow_proxy` mesh of
+/// 6.7 / 2.4.
 fn expected_names(id: &str) -> BTreeSet<String> {
     let layout = ufg_map::load(id).expect("load");
     let geometry = ufg_map::geometry::build(&layout).expect("build");
@@ -90,7 +91,7 @@ fn mesh_names_match_the_output_table() {
             expected
                 .iter()
                 .cloned()
-                .chain([String::from("root")])
+                .chain([String::from("root"), String::from("shadow_proxy")])
                 .collect(),
             "{id}: mesh names"
         );

@@ -8,6 +8,7 @@
 //! not in the file.
 #![forbid(unsafe_code)]
 
+use crate::geometry::Geometry;
 use crate::mapbin::{Axis, Part, Shape, Solid};
 
 /// The greybox result: the GLB bytes and the mesh names it contains.
@@ -149,12 +150,68 @@ pub fn build(id: &str) -> Result<Greybox, String> {
         }
     }
 
+    // 6.7.5: one low-polygon shadow proxy per map: walls, slabs, stairs and
+    // cover above 1.0 m, as boxes and wedges only.
+    let proxy = shadow_proxy_mesh(&geometry);
+    names.push("shadow_proxy".to_string());
+    meshes.push(crate::glb::FullMesh {
+        name: "shadow_proxy".to_string(),
+        translation: [0.0; 3],
+        positions: proxy.positions,
+        normals: proxy.normals,
+        tangents: proxy.tangents,
+        uv: proxy.uv,
+        indices: proxy.indices,
+        material: "concrete_plain".to_string(),
+    });
+
     let glb = crate::glb::build_glb_full(&meshes);
     Ok(Greybox {
         glb,
         mesh_names: names,
         solids: geometry.solids.len(),
     })
+}
+
+/// The shadow proxy mesh (6.7.5): walls, slabs (floor and ceiling), stairs
+/// and cover above 1.0 m, boxes and wedges only.
+fn shadow_proxy_mesh(geometry: &Geometry) -> MeshBuf {
+    let mut proxy = MeshBuf {
+        positions: Vec::new(),
+        normals: Vec::new(),
+        tangents: Vec::new(),
+        uv: Vec::new(),
+        indices: Vec::new(),
+    };
+    for solid in &geometry.solids {
+        if in_shadow_proxy(solid) {
+            push_solid(solid, &mut proxy);
+        }
+    }
+    proxy
+}
+
+/// True when a solid belongs in the shadow proxy (6.7.5): walls, slabs
+/// (floor and ceiling), stairs, and cover above 1.0 m.
+fn in_shadow_proxy(solid: &Solid) -> bool {
+    match solid.part {
+        Part::Wall | Part::Floor | Part::Ceiling | Part::Stair => true,
+        Part::Cover => solid_height(solid) > 1.0,
+        _ => false,
+    }
+}
+
+/// The height of a solid: the Y extent of its shape.
+fn solid_height(solid: &Solid) -> f32 {
+    match &solid.shape {
+        Shape::Box { min, max } => max[1] - min[1],
+        Shape::Wedge { min, max, .. } => max[1] - min[1],
+        Shape::Hull { points } => {
+            let low = points.iter().fold(f32::MAX, |acc, p| acc.min(p[1]));
+            let high = points.iter().fold(f32::MIN, |acc, p| acc.max(p[1]));
+            high - low
+        }
+    }
 }
 
 /// The box of one leaf in world coordinates plus the node translation (the
@@ -487,5 +544,61 @@ fn face_uv(p: [f32; 3], translation: [f32; 3], normal: [f32; 3]) -> [f32; 2] {
         0 => [z, -y],
         1 => [x, z],
         _ => [x, -y],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use crate::geometry::Geometry;
+    use crate::mapbin::Layer;
+
+    fn box_solid(min: [f32; 3], max: [f32; 3], part: Part) -> Solid {
+        Solid {
+            shape: Shape::Box { min, max },
+            surface: 0,
+            layer: Layer::World,
+            part,
+            room: 0,
+        }
+    }
+
+    /// 6.7.5: walls, slabs, stairs and cover above 1.0 m are in the proxy;
+    /// cover at or below 1.0 m, railings and props are not.
+    #[test]
+    fn shadow_proxy_selects_only_spec_solids() {
+        let geometry = Geometry {
+            solids: vec![
+                box_solid([0.0, 0.0, 0.0], [1.0, 2.0, 1.0], Part::Wall),
+                box_solid([0.0, 0.0, 0.0], [1.0, 0.1, 1.0], Part::Floor),
+                box_solid([0.0, 2.0, 0.0], [1.0, 2.1, 1.0], Part::Ceiling),
+                box_solid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], Part::Stair),
+                box_solid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], Part::Cover),
+                box_solid([0.0, 0.0, 0.0], [1.0, 1.01, 1.0], Part::Cover),
+                box_solid([0.0, 0.0, 0.0], [1.0, 0.5, 1.0], Part::Railing),
+                box_solid([0.0, 0.0, 0.0], [1.0, 2.0, 1.0], Part::Prop),
+            ],
+            portals: Vec::new(),
+            doors: Vec::new(),
+        };
+        let proxy = shadow_proxy_mesh(&geometry);
+        // Five solids in (four boxes and one cover above 1.0 m): 12 triangles
+        // (36 indices) and 24 vertices per box.
+        assert_eq!(proxy.indices.len(), 5 * 36);
+        assert_eq!(proxy.positions.len(), 5 * 24 * 3);
+    }
+
+    /// Every cooked map carries the shadow proxy mesh (6.7.5).
+    #[test]
+    fn every_map_has_shadow_proxy() {
+        for map in ["depot", "range", "testbox", "tower", "ward"] {
+            let greybox = super::build(map).expect("greybox build");
+            assert!(
+                greybox.mesh_names.iter().any(|name| name == "shadow_proxy"),
+                "{map} has no shadow_proxy"
+            );
+        }
     }
 }
