@@ -161,14 +161,14 @@ pub fn forward_of(yaw_deg: f32, pitch_deg: f32) -> Vec3 {
 /// Set 1, Input: the tick input (1.7). Clients send a
 /// `PlayerInputMessage`; bots write theirs in M2. Without a new message
 /// the last input stays.
-fn input_set(mut messages: MessageReader<PlayerInputMessage>, mut active: ResMut<ActiveInput>) {
+pub fn input_set(mut messages: MessageReader<PlayerInputMessage>, mut active: ResMut<ActiveInput>) {
     for message in messages.read() {
         active.0 = message.0;
     }
 }
 
 /// Set 2, Gate: zero movement and fire while dead (1.7).
-fn gate_set(mut active: ResMut<ActiveInput>, sim: Res<MatchSim>) {
+pub fn gate_set(mut active: ResMut<ActiveInput>, sim: Res<MatchSim>) {
     if sim.dead {
         active.0.move_x = 0;
         active.0.move_y = 0;
@@ -181,7 +181,7 @@ fn gate_set(mut active: ResMut<ActiveInput>, sim: Res<MatchSim>) {
 
 /// Set 3, Move: movement, stance, lean, vault, stamina (1.7), plus the
 /// door use and the door stepping (12.1).
-fn move_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
+pub fn move_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
     let view_yaw_deg = sim.aim.view_yaw_deg;
     let cam = camera_position(
         sim.player.pos,
@@ -271,7 +271,7 @@ fn move_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
 
 /// Set 4, Aim: free aim, sway, recoil spring (1.7). The mouse delta of
 /// the tick runs through [`step_aim`] (4.6).
-fn aim_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
+pub fn aim_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
     let delta = [
         active.0.look_dx as f32 * UNIT_DEG,
         -(active.0.look_dy as f32) * UNIT_DEG,
