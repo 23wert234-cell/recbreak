@@ -46,6 +46,10 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: xtask placeholders
         run: cargo run -p xtask -- placeholders
+      # CORE-09: the sandbox tests and the sandbox smoke run need the cooked
+      # files of depot (SPEC.md 1.13, 16-tasks.md CORE-09).
+      - name: cook depot
+        run: cargo run -p ufg-cook -- map --id depot
       - name: cargo nextest run
         run: cargo nextest run --workspace
       # REN-01 image tests (SPEC.md 6.1): they need a window and a software
@@ -63,6 +67,8 @@ jobs:
           sudo apt-get install -y xvfb libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
           cargo build --workspace # same features as the tests, so nothing is built twice
           xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10
+          # CORE-09 (SPEC.md 1.13): the sandbox starts from the cooked files.
+          xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --sandbox depot --smoke-test 10
 
   test-windows:
     runs-on: windows-2025
@@ -77,6 +83,9 @@ jobs:
       # Image tests are skipped on Windows (15.4); none exist yet.
       - name: xtask placeholders
         run: cargo run -p xtask -- placeholders
+      # CORE-09: the sandbox tests need the cooked files of depot.
+      - name: cook depot
+        run: cargo run -p ufg-cook -- map --id depot
       - name: cargo nextest run
         run: cargo nextest run --workspace
 

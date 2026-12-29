@@ -15,6 +15,8 @@ use bevy::window::WindowResizeConstraints;
 use thiserror::Error;
 
 pub mod input;
+pub mod sandbox;
+pub use sandbox::{ConsoleLog, run_console_line};
 
 /// SPEC.md 1.8 app states, in spec order.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -247,7 +249,7 @@ pub fn run_smoke_test(
 
 /// `Boot` leaves as soon as the shell starts (SPEC.md 1.8: it leaves when
 /// core assets are loaded — none exist yet, so it leaves immediately).
-fn enter_main_menu(mut next: ResMut<NextState<AppState>>) {
+pub(crate) fn enter_main_menu(mut next: ResMut<NextState<AppState>>) {
     next.set(AppState::MainMenu);
 }
 

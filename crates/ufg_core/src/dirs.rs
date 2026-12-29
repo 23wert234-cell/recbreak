@@ -47,3 +47,25 @@ pub fn data_dir() -> PathBuf {
     let base = xdg("XDG_DATA_HOME", ".local/share");
     base.join("ufg")
 }
+
+/// The asset directory (SPEC.md 1.15). The client, the server and
+/// `ufg-cook` look for `cooked/` in this order; the first that exists is
+/// used: the environment variable `UFG_COOKED`, `cooked/` next to the
+/// executable, `cooked/` in the working directory. All asset paths that
+/// start with `cooked/` are relative to it. Returns `None` when none of
+/// the three exists.
+pub fn cooked_dir() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(value) = std::env::var("UFG_COOKED")
+        && !value.is_empty()
+    {
+        candidates.push(PathBuf::from(value));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("cooked"));
+    }
+    candidates.push(PathBuf::from("cooked"));
+    candidates.into_iter().find(|path| path.is_dir())
+}

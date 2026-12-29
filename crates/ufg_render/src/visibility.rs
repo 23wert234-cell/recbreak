@@ -230,7 +230,7 @@ fn distance_to_box(pos: Vec3, min: Vec3, max: Vec3) -> f32 {
 /// components as (x, z, y) (geometry.rs: the wall coordinate is the second
 /// component); stair portals store (x, y, z). The spec only says "min = max
 /// on one axis" (02-assets.md 2.4), so both orders occur.
-fn portal_box(portal: &ufg_map::mapbin::Portal) -> (Vec3, Vec3) {
+pub fn portal_box(portal: &ufg_map::mapbin::Portal) -> (Vec3, Vec3) {
     if matches!(portal.kind, PortalKind::Stair) {
         (Vec3::from_array(portal.min), Vec3::from_array(portal.max))
     } else {

@@ -220,7 +220,7 @@ fn load_view_data(mut data: ResMut<ViewData>) {
 /// not yet consumed by a tick is applied with `step_aim` here so the
 /// movement shows in the same frame (4.7 step 2). The near and far planes
 /// come from `data/camera.ron`.
-fn place_view_camera(
+pub fn place_view_camera(
     mut events: MessageReader<bevy::input::mouse::MouseMotion>,
     mut player: ResMut<ViewPlayer>,
     mut motion: ResMut<CameraMotion>,
