@@ -188,8 +188,14 @@ fn spawn_test_scene(
 pub fn install_window_parts(app: &mut App) -> &mut App {
     app.insert_resource(ClearColor(CLEAR_COLOR))
         .add_plugins(ufg_render::RenderPlugin)
-        .add_systems(Startup, spawn_test_scene)
+        .add_systems(Startup, spawn_test_scene.run_if(no_sandbox))
         .add_systems(Startup, crash_file_gpu)
+}
+
+/// Bug #48 (6.1): the test cube is for the image tests, not for the sandbox
+/// and not for the bench. The sandbox inserts `RoomsGlb` at install.
+fn no_sandbox(rooms: Option<Res<sandbox::RoomsGlb>>) -> bool {
+    rooms.is_none()
 }
 
 /// SPEC.md 1.11: crash files name the GPU.

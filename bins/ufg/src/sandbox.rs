@@ -4,24 +4,29 @@
 //! `rooms.glb`. Missing cooked files name the cook command and exit 4.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bevy::app::{App, Update};
+use bevy::app::{App, PostUpdate, Update};
 use bevy::gizmos::gizmos::Gizmos;
-use bevy::gltf::Gltf;
+use bevy::gltf::{Gltf, GltfMaterialName};
+use bevy::image::Image;
 use bevy::math::Vec3;
 use bevy::prelude::*;
+use bevy::render::render_resource::Face;
 use bevy::world_serialization::WorldAssetRoot;
 use thiserror::Error;
 
-use ufg_core::data::{Section, load_all, parse_file};
+use ufg_core::data::{MaterialDef, Section, load_all, parse_file};
 use ufg_core::dirs::cooked_dir;
 use ufg_map::Layout;
 use ufg_map::geometry;
 use ufg_map::mapbin::{self, MapBin};
 use ufg_render::camera::ViewPlayer;
-use ufg_render::visibility::{MapVisibility, portal_box, room_at, room_boxes};
+use ufg_render::visibility::{
+    DoorLeaf, MapVisibility, portal_box, room_at, room_boxes, room_mesh_bundle, shadow_proxy_layers,
+};
 use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole};
 
 use crate::input::CurrentInput;
@@ -45,6 +50,23 @@ pub(crate) struct RoomsSpawned(pub(crate) bool);
 /// SPEC.md 13.7 `show_rooms`: the room boxes and portals are drawn as lines.
 #[derive(Resource)]
 pub(crate) struct ShowRooms(pub(crate) bool);
+
+/// The entity the world scene was spawned under (1.14, bug #48): `map <id>`
+/// removes it before the new world loads.
+#[derive(Resource, Default)]
+pub(crate) struct RoomsScene(pub(crate) Option<Entity>);
+
+/// One root entity per room id for the dressing systems, cleared on `map <id>`.
+#[derive(Resource, Default)]
+pub(crate) struct RoomRootCache(BTreeMap<String, Entity>);
+
+/// The `materials.ron` rows by material id, loaded once (6.6).
+#[derive(Resource)]
+struct WorldMaterials(BTreeMap<String, MaterialDef>);
+
+/// Bug #48: the mesh has its materials, layers and room root (6.6, 6.7.5).
+#[derive(Component)]
+struct Dressed;
 
 /// The cooked directory in use, for the `map` console command (13.7).
 #[derive(Resource)]
@@ -183,9 +205,13 @@ pub fn install_sandbox_in(
     dir: &std::path::Path,
 ) -> Result<(), SandboxError> {
     let (layout, map) = load_cooked(map_id, dir)?;
-    let cfg = load_all()
-        .map_err(|e| SandboxError(format!("data: {e}")))?
-        .player;
+    let data = load_all().map_err(|e| SandboxError(format!("data: {e}")))?;
+    let cfg = data.player;
+    let table: BTreeMap<String, MaterialDef> = data
+        .materials
+        .into_iter()
+        .map(|def| (def.id.clone(), def))
+        .collect();
     let geom = geometry::build(&layout).map_err(|e| SandboxError(format!("geometry: {e:?}")))?;
     let (start, yaw, dummy_start) = sandbox_start(&layout, &map).ok_or_else(|| {
         SandboxError(format!("map {map_id}: no player spawn and no spawn points"))
@@ -204,6 +230,9 @@ pub fn install_sandbox_in(
         .init_resource::<ConsoleOpen>()
         .init_resource::<crate::input::CurrentInput>()
         .insert_resource(RoomsGlb(Some(rooms_glb)))
+        .insert_resource(RoomsScene(None))
+        .insert_resource(RoomRootCache::default())
+        .insert_resource(WorldMaterials(table))
         .insert_resource(ShowRooms(false))
         .insert_resource(MapVisibility {
             rooms: room_boxes(&layout),
@@ -239,6 +268,15 @@ pub fn install_sandbox_in(
 
     // 1.14: spawn the world scene once the asset is ready.
     app.add_systems(Update, spawn_world_glb);
+
+    // Bug #48 (6.6, 6.7.5, 12.1): dress the spawned meshes (materials from
+    // `materials.ron`, layers, room roots, door leaves) and turn the door
+    // leaf meshes with the simulation. PostUpdate so the children spawned in
+    // `SpawnScene` of the same frame are dressed the same frame.
+    app.add_systems(
+        PostUpdate,
+        (dress_materials, dress_hierarchy, sync_door_meshes).chain(),
+    );
 
     // 13.7: `show_rooms` draws the rooms while they are shown.
     app.add_systems(
@@ -281,12 +319,38 @@ fn sync_doors(sim: Res<MatchSim>, mut visibility: ResMut<MapVisibility>) {
     visibility.closed_doors = closed_doors_of(&sim);
 }
 
+/// Bug #48 (1.13): despawn the old world root and every entity under it.
+/// `World` has no recursive despawn; the scan is over the whole world, which
+/// is a map worth of entities.
+pub(crate) fn despawn_world(world: &mut World, root: Entity) {
+    let mut doomed = vec![root];
+    let mut index = 0;
+    while index < doomed.len() {
+        let parent = doomed[index];
+        index += 1;
+        for entity in world.iter_entities() {
+            let id = entity.id();
+            if !doomed.contains(&id)
+                && world
+                    .get::<ChildOf>(id)
+                    .is_some_and(|child| child.parent() == parent)
+            {
+                doomed.push(id);
+            }
+        }
+    }
+    for entity in doomed {
+        world.despawn(entity);
+    }
+}
+
 /// Spawn the greybox world once `rooms.glb` is ready (1.14).
 fn spawn_world_glb(
     mut commands: Commands,
     gltfs: Res<Assets<Gltf>>,
     rooms: Res<RoomsGlb>,
     mut spawned: ResMut<RoomsSpawned>,
+    mut scene: ResMut<RoomsScene>,
 ) {
     if spawned.0 {
         return;
@@ -298,12 +362,180 @@ fn spawn_world_glb(
         return;
     };
     spawned.0 = true;
-    if let Some(scene) = gltf.default_scene.clone() {
-        commands.spawn((
-            WorldAssetRoot(scene),
-            Transform::default(),
-            Visibility::default(),
-        ));
+    if let Some(scene_asset) = gltf.default_scene.clone() {
+        let root = commands
+            .spawn((
+                WorldAssetRoot(scene_asset),
+                Transform::default(),
+                Visibility::default(),
+            ))
+            .id();
+        scene.0 = Some(root);
+    }
+}
+
+/// The placeholder base colour texture of a material (6.6): the client loads
+/// `cooked/tex/<id>_bc.png` when it exists; without it the tint alone shows.
+fn placeholder_texture(
+    dir: &SandboxDir,
+    asset_server: &AssetServer,
+    id: &str,
+) -> Option<Handle<Image>> {
+    let path = dir.0.join("tex").join(format!("{id}_bc.png"));
+    if path.is_file() {
+        Some(asset_server.load::<Image>(format!("tex/{id}_bc.png")))
+    } else {
+        None
+    }
+}
+
+/// Bug #48 (6.6, 6.7.5, 6.7.3): the greybox `rooms.glb` carries one white
+/// placeholder material for everything and no layers. The client colours
+/// every mesh from `materials.ron` by its glb material name, puts the room
+/// meshes under one [`RoomRoot`] per room with [`room_mesh_bundle`], the
+/// `shadow_proxy` on the shadow layer only, and marks the door leaves.
+/// [`sync_door_meshes`] turns the leaves with the simulation.
+///
+/// The glb carries a node per mesh: the node has the name (`D01__concrete`,
+/// `door_d03_0`, `shadow_proxy`), the child has the mesh and the glb
+/// material name. Materials are dressed on the child, the hierarchy on the
+/// node.
+fn dress_materials(
+    mut commands: Commands,
+    mut materials: Option<ResMut<Assets<StandardMaterial>>>,
+    asset_server: Res<AssetServer>,
+    dir: Res<SandboxDir>,
+    table: Res<WorldMaterials>,
+    meshes: Query<(Entity, &GltfMaterialName, Option<&Dressed>)>,
+) {
+    let Some(mut materials) = materials else {
+        return;
+    };
+    for (entity, gltf_name, _dressed) in meshes.iter().filter(|(_, _, d)| d.is_none()) {
+        let material_name = gltf_name.0.as_str();
+        let Some(def) = table.0.get(material_name) else {
+            continue;
+        };
+        let handle = materials.add(StandardMaterial {
+            base_color: Color::srgb(
+                def.tint[0] as f32 / 255.0,
+                def.tint[1] as f32 / 255.0,
+                def.tint[2] as f32 / 255.0,
+            ),
+            perceptual_roughness: def.roughness,
+            metallic: def.metallic,
+            base_color_texture: placeholder_texture(&dir, &asset_server, material_name),
+            cull_mode: if def.cutout || def.double_sided {
+                None
+            } else {
+                Some(Face::Back)
+            },
+            emissive: if def.emissive_strength > 0.0 {
+                LinearRgba::rgb(
+                    def.tint[0] as f32 / 255.0 * def.emissive_strength,
+                    def.tint[1] as f32 / 255.0 * def.emissive_strength,
+                    def.tint[2] as f32 / 255.0 * def.emissive_strength,
+                )
+            } else {
+                LinearRgba::BLACK
+            },
+            ..default()
+        });
+        commands
+            .entity(entity)
+            .insert(MeshMaterial3d(handle))
+            .insert(Dressed);
+    }
+}
+
+/// Bug #48 (6.7, 6.7.5, 12.1): the hierarchy and the layer of every named
+/// node — the shadow proxy casts on the shadow layer, room meshes go under
+/// their room root, door leaves follow the simulation.
+fn dress_hierarchy(
+    mut commands: Commands,
+    visibility: Res<MapVisibility>,
+    sim: Res<MatchSim>,
+    mut roots: ResMut<RoomRootCache>,
+    scene: Res<RoomsScene>,
+    nodes: Query<(Entity, &Name, Option<&Dressed>)>,
+    children: Query<(Entity, &ChildOf)>,
+) {
+    for (entity, name, _dressed) in nodes.iter().filter(|(_, _, d)| d.is_none()) {
+        let name = name.as_str();
+        if name == "shadow_proxy" {
+            // Bug #48 (6.7): the proxy is not drawn, it casts.
+            commands.entity(entity).insert(shadow_proxy_layers());
+            commands.entity(entity).insert(Dressed);
+            continue;
+        }
+        if let Some((room, _surface)) = name.split_once("__") {
+            // Room mesh: layer 0, no shadow, under the room's root.
+            let Some(index) = visibility
+                .rooms
+                .iter()
+                .position(|r| r.id == room)
+                .map(|index| index as u8)
+            else {
+                continue;
+            };
+            let root = *roots.0.entry(room.to_owned()).or_insert_with(|| {
+                // Bug #48 (1.13): the room roots hang under the world root,
+                // so despawning the world takes them and everything below.
+                if let Some(parent) = scene.0 {
+                    commands
+                        .spawn((
+                            ufg_render::visibility::RoomRoot(index),
+                            Transform::default(),
+                            Visibility::Visible,
+                            ChildOf(parent),
+                        ))
+                        .id()
+                } else {
+                    commands
+                        .spawn((
+                            ufg_render::visibility::RoomRoot(index),
+                            Transform::default(),
+                            Visibility::Visible,
+                        ))
+                        .id()
+                }
+            });
+            commands.entity(entity).insert(room_mesh_bundle());
+            commands.entity(entity).insert(ChildOf(root));
+            for (child, parent) in children.iter() {
+                if parent.parent() == entity {
+                    commands.entity(child).insert(room_mesh_bundle());
+                }
+            }
+            commands.entity(entity).insert(Dressed);
+        } else if let Some(rest) = name
+            .strip_prefix("door_")
+            .filter(|rest| rest.ends_with("_0") || rest.ends_with("_1"))
+            && let Some((id, leaf)) = rest.rsplit_once('_')
+            && let Some(index) = sim.map.doors.iter().position(|d| d.id == id)
+        {
+            // Door leaf: not under the room root (6.7.3); the leaf system
+            // turns it and the visibility system hides it.
+            commands.entity(entity).insert(DoorLeaf {
+                door: index,
+                second: leaf == "1",
+            });
+            commands.entity(entity).insert(Dressed);
+        }
+    }
+}
+
+/// Bug #48 (12.1, 6.7.3): turn every door leaf mesh around its hinge with
+/// the simulation. The first leaf turns by −(dir × angle), the second by
+/// +(dir × angle), so both tips swing away from the user and the drawn leaf
+/// agrees with [`ufg_sim::doors::leaf_bounds`].
+fn sync_door_meshes(sim: Res<MatchSim>, mut leaves: Query<(&DoorLeaf, &mut Transform)>) {
+    for (leaf, mut transform) in leaves.iter_mut() {
+        let Some(door) = sim.door_sims.get(leaf.door) else {
+            continue;
+        };
+        let a = door.state.dir as f32 * door.angle_deg().to_radians();
+        transform.rotation = Quat::from_rotation_y(if leaf.second { a } else { -a });
     }
 }
 

@@ -202,7 +202,7 @@ pub struct MaterialDef {
 }
 ```
 
-The texture set has the name of the ID. The client loads `cooked/tex/<size>/<id>_<map>.ktx2` (2.7); if this file is missing, `cooked/tex/<id>_<map>.png`, which `xtask placeholders` writes as a white and grey checker. The texture is multiplied by `tint`.
+The texture set has the name of the ID. The client loads `cooked/tex/<size>/<id>_bc.ktx2` (2.7); if this file is missing, `cooked/tex/<id>_bc.png`, which `xtask placeholders` writes as a white and grey checker. The texture is multiplied by `tint`.
 
 `materials.ron` starts with one material per surface. The `ART-*` tasks add the final ones. `WorldLite`, `StandardMaterial` and the other names of the table above are shader types, not entries of this file.
 
