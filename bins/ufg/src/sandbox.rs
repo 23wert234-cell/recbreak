@@ -244,7 +244,6 @@ pub fn install_sandbox_in(
         .add_plugins(SimPlugin {
             role: SimRole::Sandbox,
         });
-    crate::console::install_console(app);
 
     // 1.13: Boot → LoadingMap → InMatch without a server. The shell's
     // `enter_main_menu` runs first; the last write to `NextState` wins.
@@ -541,7 +540,12 @@ fn sync_door_meshes(sim: Res<MatchSim>, mut leaves: Query<(&DoorLeaf, &mut Trans
 
 /// SPEC.md 13.7: `show_rooms` draws the room boxes and the portals as lines
 /// and prints the current room ID; again it turns them off.
-fn draw_rooms(mut gizmos: Gizmos, sim: Res<MatchSim>, visibility: Res<MapVisibility>) {
+fn draw_rooms(
+    mut gizmos: Gizmos,
+    sim: Res<MatchSim>,
+    visibility: Res<MapVisibility>,
+    mut last_room: Local<Option<String>>,
+) {
     let room_color = Color::srgb(0.2, 0.6, 1.0);
     let portal_color = Color::srgb(1.0, 0.8, 0.2);
     for room in &visibility.rooms {
@@ -552,11 +556,14 @@ fn draw_rooms(mut gizmos: Gizmos, sim: Res<MatchSim>, visibility: Res<MapVisibil
         box_edges(&mut gizmos, min, max, portal_color);
     }
     let here = room_at(&visibility.rooms, Vec3::from(sim.player.pos));
-    info!(
-        "show_rooms: {}",
-        here.map(|index| visibility.rooms[index as usize].id.clone())
-            .unwrap_or_else(|| "outside".to_owned())
-    );
+    let id = here
+        .map(|index| visibility.rooms[index as usize].id.clone())
+        .unwrap_or_else(|| "outside".to_owned());
+    // Bug #49: one log line when the room changes, not one per frame.
+    if last_room.as_deref() != Some(id.as_str()) {
+        info!("show_rooms: {id}");
+        *last_room = Some(id);
+    }
 }
 
 fn rooms_shown(show: Res<ShowRooms>) -> bool {

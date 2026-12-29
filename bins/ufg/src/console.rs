@@ -16,7 +16,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::math::Vec3;
 use bevy::prelude::*;
 use bevy::time::Virtual;
-use bevy::ui::{BackgroundColor, Node, PositionType, Val};
+use bevy::ui::{BackgroundColor, FlexDirection, Node, PositionType, Val};
 
 use crate::sandbox;
 use crate::{ConsoleCommand, ConsoleOpen, parse_console_line};
@@ -264,11 +264,21 @@ fn show_rooms_command(world: &mut World) -> String {
     };
     show.0 = !show.0;
     if show.0 {
-        let visibility = world.resource::<ufg_render::visibility::MapVisibility>();
-        let sim = world.resource::<ufg_sim::plugin::MatchSim>();
-        let here = ufg_render::visibility::room_at(&visibility.rooms, Vec3::from(sim.player.pos));
+        let rooms = world
+            .resource::<ufg_render::visibility::MapVisibility>()
+            .rooms
+            .clone();
+        let player_pos = Vec3::from(world.resource::<ufg_sim::plugin::MatchSim>().player.pos);
+        // 6.7: the camera position decides the room; the feet can hang up to
+        // 0.015 m below the floor and `room_at` would say "outside".
+        let pos = world
+            .query_filtered::<&GlobalTransform, With<ufg_render::WorldCamera>>()
+            .single(world)
+            .map(|transform| transform.translation())
+            .unwrap_or(player_pos);
+        let here = ufg_render::visibility::room_at(&rooms, pos);
         let id = here
-            .map(|index| visibility.rooms[index as usize].id.clone())
+            .map(|index| rooms[index as usize].id.clone())
             .unwrap_or_else(|| "outside".to_owned());
         format!("show_rooms on, room {id}")
     } else {
@@ -318,6 +328,9 @@ fn console_ui(
                         top: Val::Px(0.0),
                         width: Val::Percent(100.0),
                         height: Val::Percent(CONSOLE_HEIGHT_FRAC * 100.0),
+                        // Bug #49: a column, so the input line sits below the
+                        // answers instead of next to them.
+                        flex_direction: FlexDirection::Column,
                         ..default()
                     },
                     BackgroundColor(CONSOLE_BG),
