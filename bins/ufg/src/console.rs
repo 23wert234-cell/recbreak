@@ -212,6 +212,12 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
         return format!("map {id}: no player spawn and no spawn points");
     };
     let sim = ufg_sim::plugin::MatchSim::new(map, cfg, start, yaw, dummy_start);
+    // Bug #48 (1.13): the old world goes first, so no entity of it remains.
+    if let Some(root) = world.resource::<sandbox::RoomsScene>().0 {
+        sandbox::despawn_world(world, root);
+    }
+    world.insert_resource(sandbox::RoomsScene(None));
+    world.insert_resource(sandbox::RoomRootCache::default());
     world.insert_resource(ufg_render::visibility::MapVisibility {
         rooms: ufg_render::visibility::room_boxes(&layout),
         closed_doors: sandbox::closed_doors_of(&sim),

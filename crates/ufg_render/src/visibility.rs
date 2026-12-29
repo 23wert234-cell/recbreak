@@ -331,6 +331,17 @@ pub fn visible_rooms(
 #[derive(Component)]
 pub struct RoomRoot(pub u8);
 
+/// Marks a door leaf mesh (6.7.3, 12.1): the leaf of a door is hidden with
+/// its rooms. The door row in the door table is the index (1.12); `second`
+/// is the second leaf of a two-leaf door, which turns the other way.
+#[derive(Component)]
+pub struct DoorLeaf {
+    /// The row of the door in the door table (1.12).
+    pub door: usize,
+    /// Whether this is the second leaf of a two-leaf door.
+    pub second: bool,
+}
+
 /// The map data the visibility system traverses: room boxes, the cooked
 /// geometry and the indices of closed doors.
 #[derive(Resource)]
@@ -351,7 +362,7 @@ pub fn apply_room_visibility(
     map: Option<Res<MapVisibility>>,
     mut last_room: Local<Option<u8>>,
     cameras: Query<(&GlobalTransform, &Projection), With<WorldCamera>>,
-    mut roots: Query<(&RoomRoot, &mut Visibility)>,
+    mut entities: Query<(Option<&RoomRoot>, Option<&DoorLeaf>, &mut Visibility)>,
 ) {
     let Some(map) = map else {
         return;
@@ -381,12 +392,38 @@ pub fn apply_room_visibility(
         *last_room,
     );
     *last_room = room_at(&map.rooms, view.pos).or(*last_room);
-    for (root, mut visibility) in roots.iter_mut() {
-        *visibility = if visible.contains(&root.0) {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
+    for (root, leaf, mut visibility) in entities.iter_mut() {
+        if let Some(root) = root {
+            *visibility = if visible.contains(&root.0) {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            continue;
+        }
+        // Bug #48 (6.7.3): a door leaf is visible while either of the two
+        // rooms behind its portal is visible. A door without a portal (a
+        // door of one room only) stays visible.
+        if let Some(leaf) = leaf {
+            let rooms = match map.geometry.doors.get(leaf.door) {
+                Some(door) if door.portal < 255 => map
+                    .geometry
+                    .portals
+                    .get(door.portal as usize)
+                    .map(|portal| [portal.a, portal.b]),
+                _ => None,
+            };
+            *visibility = match rooms {
+                Some([a, b]) => {
+                    if visible.contains(&a) || visible.contains(&b) {
+                        Visibility::Visible
+                    } else {
+                        Visibility::Hidden
+                    }
+                }
+                None => Visibility::Visible,
+            };
+        }
     }
 }
 

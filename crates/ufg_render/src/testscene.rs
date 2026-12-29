@@ -66,6 +66,7 @@ pub fn spawn_test_scene(
 ) {
     let texture = checker_image(images);
     commands.spawn((
+        Name::new("test_cube"),
         Mesh3d(meshes.add(Cuboid {
             half_size: Vec3::splat(0.5),
         })),

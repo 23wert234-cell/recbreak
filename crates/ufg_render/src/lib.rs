@@ -8,12 +8,14 @@
 #![forbid(unsafe_code)]
 
 use bevy::asset::embedded_asset;
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Camera2d, Camera3d, Hdr, Projection, RenderTarget};
 use bevy::image::Image;
+use bevy::light::{DirectionalLight, GlobalAmbientLight};
 use bevy::mesh::Mesh2d;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
-use bevy::render::view::Msaa;
+use bevy::render::view::{Msaa, Tonemapping};
 use bevy::shape::Rectangle;
 use bevy::sprite_render::{Material2dPlugin, MeshMaterial2d};
 use bevy::window::PrimaryWindow;
@@ -90,18 +92,54 @@ pub struct RenderPlugin;
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "../shaders/lens.wesl");
-        app.init_resource::<RenderScale>()
-            .init_resource::<CameraSettings>()
-            .init_resource::<ViewPlayer>()
-            .init_resource::<CameraMotion>()
-            .init_resource::<MousePending>()
-            .init_resource::<ViewData>()
-            .add_plugins(Material2dPlugin::<LensMaterial>::default())
-            .add_systems(Startup, setup_two_cameras)
-            .add_systems(Update, (load_view_data, place_view_camera).chain())
-            .add_systems(Update, visibility::apply_room_visibility)
-            .add_systems(Update, sync_world_image);
+        // SPEC 6.5 Temporary light table: the ambient light of the table is
+        // the Bevy `GlobalAmbientLight` resource; the sun is spawned by
+        // `setup_temporary_lights`. Until REN-07 there is no baked light.
+        app.insert_resource(GlobalAmbientLight {
+            color: Color::WHITE,
+            brightness: 300.0,
+            ..default()
+        })
+        .init_resource::<RenderScale>()
+        .init_resource::<CameraSettings>()
+        .init_resource::<ViewPlayer>()
+        .init_resource::<CameraMotion>()
+        .init_resource::<MousePending>()
+        .init_resource::<ViewData>()
+        .add_plugins(Material2dPlugin::<LensMaterial>::default())
+        .add_systems(Startup, setup_temporary_lights)
+        .add_systems(Startup, setup_two_cameras)
+        .add_systems(Update, (load_view_data, place_view_camera).chain())
+        .add_systems(Update, visibility::apply_room_visibility)
+        .add_systems(Update, sync_world_image);
     }
+}
+
+/// SPEC 6.5 Temporary light: one white directional sun of 1500 lux from
+/// azimuth 210°, elevation 60° (1.12: azimuth 0 is north, −Z, clockwise),
+/// casting no shadow maps here. The camera exposure stays at the Bevy
+/// default; there is no auto exposure.
+fn setup_temporary_lights(mut commands: Commands) {
+    let azimuth = 210.0_f32.to_radians();
+    let elevation = 60.0_f32.to_radians();
+    // The direction the sun sits in, metres up.
+    let source = Vec3::new(
+        azimuth.sin() * elevation.cos(),
+        elevation.sin(),
+        -azimuth.cos() * elevation.cos(),
+    );
+    // The light shines along its −Z; +Z must point at the sun.
+    commands.spawn((
+        DirectionalLight {
+            color: Color::WHITE,
+            illuminance: 1500.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_rotation_arc(Vec3::Z, source)),
+        Visibility::default(),
+        visibility::light_layers(),
+    ));
 }
 
 /// Window size times [`RenderScale`], rounded up to an even number
@@ -163,9 +201,15 @@ fn setup_two_cameras(
         Msaa::Off,
         WorldCamera,
         RenderTarget::Image(image.clone().into()),
+        // SPEC 6.5: AgX tone mapping; SPEC 6.7.5: the world camera uses
+        // layer 0 only, so the shadow proxy is not drawn on top of it.
+        Tonemapping::AgX,
+        visibility::world_layers(),
     ));
-    // Lens camera: Camera2d, no HDR, renders the window.
-    commands.spawn((Camera2d, LensCamera));
+    // Lens camera: Camera2d, no HDR, renders the window. Bug #48: it lives
+    // on layer 2, so the gizmo lines of layer 0 are only drawn by the world
+    // camera.
+    commands.spawn((Camera2d, LensCamera, RenderLayers::layer(2)));
     // The full-screen quad that shows the world image through the lens
     // projection (SPEC.md 6.1, 6.3).
     let material = materials.add(LensMaterial {
@@ -179,6 +223,7 @@ fn setup_two_cameras(
         MeshMaterial2d(material),
         Transform::from_scale(quad_scale(res)),
         LensQuad,
+        RenderLayers::layer(2),
     ));
 }
 
