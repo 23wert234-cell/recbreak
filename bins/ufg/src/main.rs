@@ -3,11 +3,13 @@
 
 use std::time::Duration;
 
-use bevy::app::{App, AppExit, PluginGroup, Update};
+use bevy::app::{App, AppExit, PluginGroup, Startup, Update};
+use bevy::ecs::query::With;
+use bevy::ecs::system::Query;
 use bevy::log::LogPlugin;
 use bevy::prelude::DefaultPlugins;
-use bevy::window::WindowPlugin;
-use clap::Parser;
+use bevy::window::{PresentMode, PrimaryWindow, Window, WindowPlugin};
+use clap::{Parser, Subcommand};
 use ufg_core::{crash, dirs, log};
 
 /// SPEC.md 1.13 — client command line.
@@ -19,6 +21,33 @@ struct Args {
     /// Start the sandbox of one cooked map without a server (SPEC.md 1.13).
     #[arg(long, value_name = "MAP")]
     sandbox: Option<String>,
+    /// SPEC.md 15.2 — run one benchmark scene.
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run one benchmark scene and write the JSON report (SPEC.md 15.2).
+    Bench {
+        /// The scene to run, e.g. `bench_short`.
+        scene: String,
+        /// The quality level name.
+        #[arg(long, value_name = "NAME")]
+        level: Option<String>,
+        /// The output resolution `WxH`.
+        #[arg(long, default_value = "1280x720", value_name = "WxH")]
+        output: String,
+        /// The JSON report file.
+        #[arg(long, value_name = "FILE")]
+        json: Option<std::path::PathBuf>,
+    },
+}
+
+/// SPEC.md 15.2: `--output 1280x720`.
+fn parse_output(s: &str) -> Option<[u32; 2]> {
+    let (w, h) = s.split_once('x')?;
+    Some([w.parse().ok()?, h.parse().ok()?])
 }
 
 fn main() -> AppExit {
@@ -33,7 +62,8 @@ fn main() -> AppExit {
     // SPEC.md 1.10: a failing system is logged, the App continues.
     app.set_error_handler(bevy::ecs::error::error);
     // 1.15: with a sandbox, the asset root is the cooked directory.
-    let sandbox_dir = if args.sandbox.is_some() {
+    // 15.2: `bench_short` runs on the cooked `depot`.
+    let sandbox_dir = if args.sandbox.is_some() || args.command.is_some() {
         // The asset IO joins `file_path` onto the executable directory, so
         // an absolute cooked directory is required (1.15).
         dirs::cooked_dir().map(|dir| dir.canonicalize().unwrap_or(dir))
@@ -64,6 +94,43 @@ fn main() -> AppExit {
     {
         eprintln!("{e}");
         return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
+    }
+    if let Some(Command::Bench {
+        scene,
+        level,
+        output,
+        json,
+    }) = args.command
+    {
+        if let Err(e) = ufg::sandbox::install_sandbox(&mut app, "depot") {
+            eprintln!("{e}");
+            return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
+        }
+        let output = parse_output(&output).unwrap_or([1280, 720]);
+        let opts = ufg::bench::BenchOptions {
+            scene,
+            level: level.unwrap_or_else(|| "medium".to_owned()),
+            output,
+            json: json.unwrap_or_else(|| std::path::PathBuf::from("bench.json")),
+        };
+        match ufg::bench::install_bench(&mut app, opts) {
+            Ok(()) => {
+                app.add_systems(
+                    Startup,
+                    move |mut query: Query<&mut Window, With<PrimaryWindow>>| {
+                        for mut window in query.iter_mut() {
+                            window.present_mode = PresentMode::AutoNoVsync;
+                            window.resolution =
+                                bevy::window::WindowResolution::new(output[0], output[1]);
+                        }
+                    },
+                );
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return AppExit::error();
+            }
+        }
     }
     if let Some(seconds) = args.smoke_test {
         app.insert_resource(ufg::SmokeTest::new(Duration::from_secs(seconds)))

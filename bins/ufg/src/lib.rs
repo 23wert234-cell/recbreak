@@ -14,6 +14,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::window::WindowResizeConstraints;
 use thiserror::Error;
 
+pub mod bench;
 pub mod console;
 pub mod input;
 pub mod sandbox;
