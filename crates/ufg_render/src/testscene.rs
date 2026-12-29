@@ -51,12 +51,13 @@ pub fn checker_image(images: &mut Assets<Image>) -> Handle<Image> {
     images.add(image)
 }
 
-/// The test cube: 1 m at the origin's forward axis, checker texture as
-/// emissive so the pixels do not depend on lights. The emissive is boosted
-/// and `emissive_exposure_weight` is 0 so the checker stays high-contrast
-/// through the AgX tone mapping at every render scale. The camera at the
-/// origin sees the cube centred; the face centre maps to checker cell
-/// (4, 4) — light.
+/// The test cube: 1 m straight ahead at the player's eye height
+/// (`camera_height_stand` 1.62 m, SPEC 4.3), checker texture as emissive
+/// so the pixels do not depend on lights. The emissive is boosted and
+/// `emissive_exposure_weight` is 0 so the checker stays high-contrast
+/// through the AgX tone mapping at every render scale. The view camera
+/// (SPEC 4.7) sits at the eye height and sees the cube centred; the face
+/// centre maps to checker cell (4, 4) — light.
 pub fn spawn_test_scene(
     commands: &mut Commands,
     images: &mut Assets<Image>,
@@ -75,6 +76,6 @@ pub fn spawn_test_scene(
             emissive_exposure_weight: 0.0,
             ..default()
         })),
-        Transform::from_xyz(0.0, 0.0, -2.0),
+        Transform::from_xyz(0.0, 1.62, -2.0),
     ));
 }

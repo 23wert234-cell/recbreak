@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use bevy::asset::embedded_asset;
-use bevy::camera::{Camera2d, Camera3d, Hdr, RenderTarget};
+use bevy::camera::{Camera2d, Camera3d, Hdr, Projection, RenderTarget};
 use bevy::image::Image;
 use bevy::mesh::Mesh2d;
 use bevy::prelude::*;
@@ -17,10 +17,14 @@ use bevy::render::view::Msaa;
 use bevy::shape::Rectangle;
 use bevy::sprite_render::{Material2dPlugin, MeshMaterial2d};
 use bevy::window::PrimaryWindow;
+use ufg_core::data::{CAMERA_RON, PLAYER_RON, Section, parse_file};
+use ufg_sim::aim::step_aim;
 
+pub mod camera;
 pub mod lens;
 pub mod testscene;
 
+pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
 pub use lens::{LensMaterial, LensUniformData};
 
 /// Marks the world camera (SPEC.md 6.1): renders the world image.
@@ -57,8 +61,13 @@ impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "../shaders/lens.wesl");
         app.init_resource::<RenderScale>()
+            .init_resource::<CameraSettings>()
+            .init_resource::<ViewPlayer>()
+            .init_resource::<CameraMotion>()
+            .init_resource::<ViewData>()
             .add_plugins(Material2dPlugin::<LensMaterial>::default())
             .add_systems(Startup, setup_two_cameras)
+            .add_systems(Update, (load_view_data, place_view_camera).chain())
             .add_systems(Update, sync_world_image);
     }
 }
@@ -185,4 +194,69 @@ fn sync_world_image(
         mat.world_image = new.clone();
     }
     images.remove(&old);
+}
+
+/// Parses `data/player.ron` and `data/camera.ron` once (SPEC.md 4.7).
+/// `ViewData` stays empty until the parse succeeds; the placement system
+/// skips while it is empty.
+fn load_view_data(mut data: ResMut<ViewData>) {
+    if data.ready {
+        return;
+    }
+    let Ok(Section::Player(player)) = parse_file("player.ron", PLAYER_RON) else {
+        return;
+    };
+    let Ok(Section::Camera(camera)) = parse_file("camera.ron", CAMERA_RON) else {
+        return;
+    };
+    data.player = Some(player);
+    data.camera = Some(camera);
+    data.ready = true;
+}
+
+/// SPEC.md 4.7: place the world camera every rendered frame. Mouse input
+/// not yet consumed by a tick is applied with `step_aim` here so the
+/// movement shows in the same frame (4.7 step 2). The near and far planes
+/// come from `data/camera.ron`.
+fn place_view_camera(
+    mut events: MessageReader<bevy::input::mouse::MouseMotion>,
+    mut player: ResMut<ViewPlayer>,
+    mut motion: ResMut<CameraMotion>,
+    settings: Res<CameraSettings>,
+    data: Res<ViewData>,
+    time: Res<Time>,
+    mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
+) {
+    let (Some(player_cfg), Some(camera_cfg)) = (&data.player, &data.camera) else {
+        return;
+    };
+    let Ok((mut transform, mut projection)) = cameras.single_mut() else {
+        return;
+    };
+    let dt = time.delta_secs();
+
+    // 4.7 step 2: the pending mouse delta through step_aim, same frame.
+    let mut pending = [0.0_f32; 2];
+    for event in events.read() {
+        pending[0] += event.delta.x * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY;
+        pending[1] -= event.delta.y * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY;
+    }
+    player.aim = step_aim(&player.aim, pending, player.ads_t, dt, player_cfg);
+
+    let placement = camera::view_placement(
+        &mut player,
+        &mut motion,
+        player_cfg,
+        camera_cfg,
+        settings.camera_motion,
+        dt,
+    );
+    transform.translation = placement.position;
+    transform.rotation = placement.rotation;
+
+    // 4.7: the near and far planes from the data.
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.near = camera_cfg.near_plane as f32;
+        perspective.far = camera_cfg.far_plane as f32;
+    }
 }
