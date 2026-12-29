@@ -4,3 +4,4 @@
 pub mod aim;
 pub mod doors;
 pub mod movement;
+pub mod plugin;

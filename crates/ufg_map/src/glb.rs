@@ -76,6 +76,7 @@ impl Gltf {
         self.add(
             "bufferViews",
             json!({
+                "buffer": 0,
                 "byteOffset": offset,
                 "byteLength": bytes.len(),
             }),
@@ -97,6 +98,28 @@ impl Gltf {
                 "type": type_,
             }),
         )
+    }
+
+    /// Adds `min`/`max` to an f32 VEC3 accessor (the glTF validator wants
+    /// bounds on every POSITION accessor).
+    fn f32_accessor_with_bounds(&mut self, data: &[f32]) -> usize {
+        let acc = self.f32_accessor(data, "VEC3");
+        if data.is_empty() {
+            return acc;
+        }
+        let mut min = [f32::MAX; 3];
+        let mut max = [f32::MIN; 3];
+        for chunk in data.chunks(3) {
+            for k in 0..3 {
+                min[k] = min[k].min(chunk[k]);
+                max[k] = max[k].max(chunk[k]);
+            }
+        }
+        if let Some(accessors) = self.json["accessors"].as_array_mut() {
+            accessors[acc]["min"] = json!(min);
+            accessors[acc]["max"] = json!(max);
+        }
+        acc
     }
 
     fn u32_accessor(&mut self, data: &[u32]) -> usize {
@@ -174,7 +197,7 @@ pub fn build_glb_full(meshes: &[FullMesh]) -> Vec<u8> {
         let mat = gltf.material(&mesh.material);
         let mut prim = json!({
             "attributes": {
-                "POSITION": gltf.f32_accessor(&mesh.positions, "VEC3"),
+                "POSITION": gltf.f32_accessor_with_bounds(&mesh.positions),
                 "NORMAL": gltf.f32_accessor(&mesh.normals, "VEC3"),
                 "TANGENT": gltf.f32_accessor(&mesh.tangents, "VEC4"),
                 "TEXCOORD_0": gltf.f32_accessor(&mesh.uv, "VEC2"),

@@ -17,7 +17,7 @@ use ufg_core::math::{DEG_TO_RAD, cos, sin};
 use ufg_core::quant::{quantise_pos, quantise_vel};
 use ufg_core::tick::TICK_HZ;
 use ufg_map::geometry::Geometry;
-use ufg_map::mapbin::{Axis, DoorBin, Layer, Shape};
+use ufg_map::mapbin::{Axis, DoorBin, Layer, MapBin, Shape, Solid};
 
 use crate::doors::LEAF_THICK_M;
 
@@ -168,50 +168,9 @@ impl World {
         };
         let mut colliders: Vec<Collider> = Vec::new();
         for solid in &geom.solids {
-            match &solid.shape {
-                Shape::Box { min, max } => {
-                    let mut c = box_collider(*min, *max);
-                    c.layer = solid.layer;
-                    c.id = id_of(min, max);
-                    colliders.push(c);
-                }
-                Shape::Wedge { min, max, high } => {
-                    let points = wedge_points(*min, *max, *high);
-                    let hull_points: Vec<Vector> = points.iter().map(|p| vec(*p)).collect();
-                    if let Some(hull) = ConvexPolyhedron::from_convex_hull(&hull_points) {
-                        colliders.push(Collider {
-                            geo: Geo::Hull(hull),
-                            pose: Pose::from_translation(Vector::ZERO),
-                            min: *min,
-                            max: *max,
-                            layer: solid.layer,
-                            door: false,
-                            id: id_of(min, max),
-                        });
-                    }
-                }
-                Shape::Hull { points } => {
-                    let hull_points: Vec<Vector> = points.iter().map(|p| vec(*p)).collect();
-                    if let Some(hull) = ConvexPolyhedron::from_convex_hull(&hull_points) {
-                        let mut min = [f32::MAX; 3];
-                        let mut max = [f32::MIN; 3];
-                        for p in points {
-                            for i in 0..3 {
-                                min[i] = min[i].min(p[i]);
-                                max[i] = max[i].max(p[i]);
-                            }
-                        }
-                        colliders.push(Collider {
-                            geo: Geo::Hull(hull),
-                            pose: Pose::from_translation(Vector::ZERO),
-                            min,
-                            max,
-                            layer: solid.layer,
-                            door: false,
-                            id: None,
-                        });
-                    }
-                }
+            if let Some(mut c) = solid_collider(solid) {
+                c.id = id_of(&c.min, &c.max);
+                colliders.push(c);
             }
         }
         for door in &geom.doors {
@@ -232,6 +191,39 @@ impl World {
             rooms.push([min, max]);
         }
 
+        World {
+            colliders,
+            rooms,
+            lowest_floor_y: lowest,
+        }
+    }
+
+    /// Builds the world from a cooked `map.bin` (SPEC.md 1.14: the sandbox
+    /// simulates `map.bin`). `door_closed` is parallel to `map.doors`: a
+    /// leaf that is not closed is not a collider (12.1 "Moving leaf" is a
+    /// kinematic collider only while the leaf is closed).
+    pub fn from_mapbin(map: &MapBin, door_closed: &[bool]) -> World {
+        let mut colliders: Vec<Collider> = Vec::new();
+        for solid in &map.colliders {
+            if let Some(c) = solid_collider(solid) {
+                colliders.push(c);
+            }
+        }
+        for (index, door) in map.doors.iter().enumerate() {
+            let closed = door_closed.get(index).copied().unwrap_or(door.leaf);
+            if door.leaf && closed {
+                let mut c = leaf_collider(door);
+                c.door = true;
+                c.id = Some(door.id.clone());
+                colliders.push(c);
+            }
+        }
+        let mut rooms = Vec::new();
+        let mut lowest = f32::MAX;
+        for room in &map.rooms {
+            lowest = lowest.min(room.min[1]);
+            rooms.push([room.min, room.max]);
+        }
         World {
             colliders,
             rooms,
@@ -316,6 +308,53 @@ impl World {
             }
         }
         false
+    }
+}
+
+/// One collider from one map solid (SPEC.md 2.4). The `id` stays `None`
+/// here; [`World::new`] fills it from the layout.
+fn solid_collider(solid: &Solid) -> Option<Collider> {
+    match &solid.shape {
+        Shape::Box { min, max } => {
+            let mut c = box_collider(*min, *max);
+            c.layer = solid.layer;
+            Some(c)
+        }
+        Shape::Wedge { min, max, high } => {
+            let points = wedge_points(*min, *max, *high);
+            let hull_points: Vec<Vector> = points.iter().map(|p| vec(*p)).collect();
+            ConvexPolyhedron::from_convex_hull(&hull_points).map(|hull| Collider {
+                geo: Geo::Hull(hull),
+                pose: Pose::from_translation(Vector::ZERO),
+                min: *min,
+                max: *max,
+                layer: solid.layer,
+                door: false,
+                id: None,
+            })
+        }
+        Shape::Hull { points } => {
+            let hull_points: Vec<Vector> = points.iter().map(|p| vec(*p)).collect();
+            ConvexPolyhedron::from_convex_hull(&hull_points).map(|hull| {
+                let mut min = [f32::MAX; 3];
+                let mut max = [f32::MIN; 3];
+                for p in points {
+                    for i in 0..3 {
+                        min[i] = min[i].min(p[i]);
+                        max[i] = max[i].max(p[i]);
+                    }
+                }
+                Collider {
+                    geo: Geo::Hull(hull),
+                    pose: Pose::from_translation(Vector::ZERO),
+                    min,
+                    max,
+                    layer: solid.layer,
+                    door: false,
+                    id: None,
+                }
+            })
+        }
     }
 }
 
