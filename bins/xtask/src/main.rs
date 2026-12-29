@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use xtask::check_picture;
 use xtask::greybox;
 use xtask::lint_assets;
 use xtask::placeholders;
@@ -101,6 +102,11 @@ enum Command {
     },
     /// Check the CREDITS.ron registry (SPEC.md 2.1) and text keys (13.6).
     LintAssets,
+    /// Check a picture of the game: it must show content (SPEC.md 15.4).
+    CheckPicture {
+        /// The picture file to check.
+        file: PathBuf,
+    },
     /// Build greybox geometry from a layout file (SPEC.md 2.2, 12).
     Greybox {
         /// Map id (depot, tower, ward, range, testbox).
@@ -117,6 +123,16 @@ fn main() -> ExitCode {
         Command::LintDeps => lint_deps(),
         Command::Placeholders { data, out } => run_placeholders(data, out),
         Command::LintAssets => run_lint_assets(),
+        Command::CheckPicture { file } => match check_picture::check(&file) {
+            Ok(report) => {
+                println!("check-picture: {report}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("check-picture: {message}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Greybox { map, out } => run_greybox(map, out),
     }
 }
