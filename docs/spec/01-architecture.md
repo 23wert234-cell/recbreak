@@ -52,7 +52,7 @@ An arrow means "may depend on". Everything not listed is forbidden. `xtask lint-
 | `ufg_audio` | core, map, sim |
 | `ufg_ui` | core, map, sim, modes, net |
 | `ufg_testkit` | core, map, sim, modes, ai, net, server; used only as a dev-dependency |
-| `ufg` | all except `ufg-master`, `ufg-cook` |
+| `ufg` | all except `ufg-master`; `ufg-cook` as a dev-dependency |
 | `ufg-server` | `ufg_server` |
 | `ufg-master` | core |
 | `ufg-cook` | core, map |

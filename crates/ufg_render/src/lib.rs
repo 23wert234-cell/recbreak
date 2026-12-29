@@ -28,6 +28,35 @@ pub mod visibility;
 pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
 pub use lens::{LensMaterial, LensUniformData};
 
+/// The raw mouse counts of the frame that no tick has taken yet (bug #47,
+/// SPEC.md 13.5): [`ufg::input`] adds every frame's motion to `counts` in
+/// `RunFixedMainLoop`; the first tick of each frame takes the part of
+/// `counts` that `taken` has not reached and the camera shows the part no
+/// tick has taken, each count exactly once.
+#[derive(Resource, Default)]
+pub struct MousePending {
+    /// Cumulative raw counts (pixels) since start, never reset.
+    pub counts: [i64; 2],
+    /// How many counts the ticks have taken, never reset.
+    pub taken: [i64; 2],
+    /// Whether a tick of this frame has already taken (set by
+    /// [`accumulate_mouse`] once per frame).
+    pub frame_taken: bool,
+}
+
+impl MousePending {
+    /// The whole frame sum, and the mark that this frame is taken.
+    pub fn take(&mut self) -> [i32; 2] {
+        self.frame_taken = true;
+        let out = [
+            (self.counts[0] - self.taken[0]).clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            (self.counts[1] - self.taken[1]).clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+        ];
+        self.taken = self.counts;
+        out
+    }
+}
+
 /// Marks the world camera (SPEC.md 6.1): renders the world image.
 #[derive(Component)]
 pub struct WorldCamera;
@@ -221,7 +250,7 @@ fn load_view_data(mut data: ResMut<ViewData>) {
 /// movement shows in the same frame (4.7 step 2). The near and far planes
 /// come from `data/camera.ron`.
 pub fn place_view_camera(
-    mut events: MessageReader<bevy::input::mouse::MouseMotion>,
+    pending: Res<MousePending>,
     mut player: ResMut<ViewPlayer>,
     mut motion: ResMut<CameraMotion>,
     settings: Res<CameraSettings>,
@@ -237,13 +266,18 @@ pub fn place_view_camera(
     };
     let dt = time.delta_secs();
 
-    // 4.7 step 2: the pending mouse delta through step_aim, same frame.
-    let mut pending = [0.0_f32; 2];
-    for event in events.read() {
-        pending[0] += event.delta.x * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY;
-        pending[1] -= event.delta.y * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY;
-    }
-    player.aim = step_aim(&player.aim, pending, player.ads_t, dt, player_cfg);
+    // 4.7 step 2: the counts no tick has taken yet through step_aim, same
+    // frame, and only the part this call has not shown before (bug #47).
+    let counts = [
+        pending.counts[0] - motion.shown_mouse[0],
+        pending.counts[1] - motion.shown_mouse[1],
+    ];
+    motion.shown_mouse = pending.counts;
+    let degrees = [
+        counts[0] as f32 * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY,
+        -(counts[1] as f32) * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY,
+    ];
+    player.aim = step_aim(&player.aim, degrees, player.ads_t, dt, player_cfg);
 
     let placement = camera::view_placement(
         &mut player,

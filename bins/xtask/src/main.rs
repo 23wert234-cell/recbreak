@@ -17,7 +17,8 @@ use xtask::placeholders;
 
 /// Crates that may depend on each other (SPEC.md 1.2). Everything not listed
 /// is forbidden. `ufg_testkit` may additionally be used as a dev-dependency
-/// anywhere.
+/// anywhere, and `ufg-cook` as a dev-dependency of `ufg` (the test app cooks
+/// its maps with the real cooker).
 const TABLE: &[(&str, &[&str])] = &[
     ("ufg_core", &[]),
     ("ufg_map", &["ufg_core"]),
@@ -237,7 +238,7 @@ fn run() -> Result<(), String> {
                 ));
                 continue;
             }
-            if dev && dep_name == "ufg_testkit" {
+            if dev && (dep_name == "ufg_testkit" || (name == "ufg" && dep_name == "ufg-cook")) {
                 continue;
             }
             if !allowed.contains(&dep_name) {

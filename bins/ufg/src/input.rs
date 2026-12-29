@@ -5,8 +5,7 @@
 //! carried into the next tick (3.2).
 #![forbid(unsafe_code)]
 
-use bevy::ecs::message::MessageReader;
-use bevy::input::mouse::MouseMotion;
+use bevy::input::mouse::{AccumulatedMouseMotion, MouseMotion};
 use bevy::prelude::*;
 use ufg_core::input::{Buttons, PlayerInput};
 
@@ -167,24 +166,26 @@ fn key_code(key: &str) -> Option<KeyCode> {
 }
 
 /// Build the [`RawInput`] from Bevy input. Mouse counts are the sum of
-/// this tick's motion deltas; keys and buttons are read as level state.
+/// this frame's motion deltas (bug #47: the counts arrive once per frame,
+/// through [`MousePending`]); keys and buttons are read as level state.
 pub fn read_raw_input(
     keys: &ButtonInput<KeyCode>,
     mouse: &ButtonInput<MouseButton>,
     motion_delta: Vec2,
 ) -> RawInput {
     let mut raw = RawInput::default();
+    // 4.2: the axes are a 127-scale; opposite keys cancel (bug #47).
     if keys.pressed(KeyCode::KeyD) {
-        raw.move_x += 1;
+        raw.move_x += 127;
     }
     if keys.pressed(KeyCode::KeyA) {
-        raw.move_x -= 1;
+        raw.move_x -= 127;
     }
     if keys.pressed(KeyCode::KeyW) {
-        raw.move_y += 1;
+        raw.move_y += 127;
     }
     if keys.pressed(KeyCode::KeyS) {
-        raw.move_y -= 1;
+        raw.move_y -= 127;
     }
     if mouse.pressed(MouseButton::Left) {
         raw.held.set(Buttons::FIRE);
@@ -224,34 +225,63 @@ pub fn read_raw_input(
 #[derive(Resource, Default)]
 pub struct CurrentInput(pub PlayerInput);
 
-/// Collect input every tick (3.2): keys, mouse buttons and mouse motion
-/// into [`CurrentInput`].
+/// Adds this frame's mouse motion to the frame sum once per frame, before
+/// the frame's fixed ticks (bug #47: `RunFixedMainLoop`, before the fixed
+/// main loop). [`AccumulatedMouseMotion`] holds the frame's summed deltas
+/// (bevy's input plugin updates it in `PreUpdate`). The counts the ticks
+/// have not taken yet stay in [`MousePending`] for the camera to show.
+pub fn accumulate_mouse(
+    accumulated: Res<AccumulatedMouseMotion>,
+    mut pending: ResMut<ufg_render::MousePending>,
+) {
+    pending.frame_taken = false;
+    pending.counts[0] += accumulated.delta.x as i64;
+    pending.counts[1] += accumulated.delta.y as i64;
+}
+
+/// Collect input every tick (3.2): keys, mouse buttons and the frame's
+/// mouse counts into [`CurrentInput`]. The first tick of a frame takes the
+/// whole frame sum; the other ticks of the frame get zero (bug #47), and
+/// the crouch edge fires on the first tick only.
 pub fn collect_input(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut motion: MessageReader<MouseMotion>,
     mut collector: ResMut<InputCollector>,
     mut current: ResMut<CurrentInput>,
+    mut pending: ResMut<ufg_render::MousePending>,
 ) {
-    let delta = motion
-        .read()
-        .map(|event| event.delta)
-        .fold(Vec2::ZERO, |sum, delta| sum + delta);
-    let raw = read_raw_input(&keys, &mouse, delta);
+    let first = !pending.frame_taken;
+    let counts = if first { pending.take() } else { [0, 0] };
+    let mut raw = read_raw_input(&keys, &mouse, Vec2::ZERO);
+    raw.mouse_counts = counts;
+    if !first {
+        raw.crouch_pressed = false;
+    }
     // 13.4 default: sensitivity 1.0.
     current.0 = collector.collect(&raw, 1.0);
 }
 
 /// Install input collection into the app (PLR-01). 13.7: while the console
-/// is open, no input reaches the game — the collection is skipped.
+/// is open, no input reaches the game — the collection is skipped. 1.6/4.2
+/// (bug #47): the mouse counts are summed once per frame before the fixed
+/// ticks and collected per tick, so the input does not depend on the frame
+/// rate.
 pub fn install_input(app: &mut App) -> &mut App {
     app.init_resource::<InputCollector>()
         .init_resource::<CurrentInput>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseMotion>()
+        .init_resource::<ufg_render::MousePending>()
         .add_message::<MouseMotion>()
         .add_systems(
-            Update,
+            RunFixedMainLoop,
+            accumulate_mouse
+                .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop)
+                .run_if(crate::console::game_input_allowed),
+        )
+        .add_systems(
+            FixedPreUpdate,
             collect_input.run_if(crate::console::game_input_allowed),
         );
     app

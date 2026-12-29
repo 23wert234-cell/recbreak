@@ -17,6 +17,7 @@ ufg_anim = { path = "crates/ufg_anim", version = "0.1.0" }
 ufg_audio = { path = "crates/ufg_audio", version = "0.1.0" }
 ufg_ui = { path = "crates/ufg_ui", version = "0.1.0" }
 ufg_testkit = { path = "crates/ufg_testkit", version = "0.1.0" }
+ufg-cook = { path = "bins/ufg-cook", version = "0.1.0" }
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std",
     "multi_threaded",

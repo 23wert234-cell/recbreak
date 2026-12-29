@@ -202,6 +202,7 @@ pub fn install_sandbox_in(
 
     app.insert_resource(SandboxDir(dir.to_path_buf()))
         .init_resource::<ConsoleOpen>()
+        .init_resource::<crate::input::CurrentInput>()
         .insert_resource(RoomsGlb(Some(rooms_glb)))
         .insert_resource(ShowRooms(false))
         .insert_resource(MapVisibility {
@@ -224,8 +225,12 @@ pub fn install_sandbox_in(
             enter_in_match.run_if(in_state(AppState::LoadingMap)),
         );
 
-    // 1.14: the input of the client runs through the simulation.
-    app.add_systems(Update, send_input);
+    // 1.14: the input of the client runs through the simulation. Bug #47:
+    // collected per tick, sent per tick, right after the collection.
+    app.add_systems(
+        FixedPreUpdate,
+        send_input.after(crate::input::collect_input),
+    );
 
     // The camera follows the simulation (1.14), after the render plugin has
     // placed it, so the aim is not applied twice.

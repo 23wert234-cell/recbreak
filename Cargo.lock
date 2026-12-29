@@ -9800,6 +9800,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
+ "ufg-cook",
  "ufg_ai",
  "ufg_anim",
  "ufg_audio",

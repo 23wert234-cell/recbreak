@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::state::app::StatesPlugin;
-use bevy::window::WindowResizeConstraints;
+use bevy::window::{CursorGrabMode, CursorOptions, WindowResizeConstraints};
 use thiserror::Error;
 
 pub mod bench;
@@ -276,5 +276,31 @@ pub fn install_shell(app: &mut App) -> &mut App {
         );
     console::install_console(app);
     input::install_input(app);
+    app.add_systems(Update, pointer_follows_state);
     app
+}
+
+/// The mouse pointer of SPEC.md 13.5 (bug #47): in a match it is locked
+/// and hidden while the window has focus and neither the console nor an
+/// overlay is up; everywhere else it is free and visible. On X11 a locked
+/// pointer falls back to confined when the grab fails (the platform does
+/// this; bevy_window 0.20 has no fallback field).
+pub fn pointer_follows_state(
+    state: Res<State<AppState>>,
+    overlay: Res<State<OverlayState>>,
+    open: Res<ConsoleOpen>,
+    mut windows: Query<(&mut Window, &mut CursorOptions)>,
+) {
+    let locked = state.get() == &AppState::InMatch
+        && matches!(overlay.get(), OverlayState::None)
+        && !open.0
+        && windows.iter().any(|(window, _)| window.focused);
+    for (_, mut options) in windows.iter_mut() {
+        options.visible = !locked;
+        options.grab_mode = if locked {
+            CursorGrabMode::Locked
+        } else {
+            CursorGrabMode::None
+        };
+    }
 }

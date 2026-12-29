@@ -11,7 +11,7 @@ use bevy::gltf::Gltf;
 use ufg_core::input::PlayerInput;
 use ufg_render::visibility::{room_at, room_boxes};
 use ufg_sim::aim::AimState;
-use ufg_sim::plugin::{ActiveInput, MatchSim};
+use ufg_sim::plugin::MatchSim;
 use ufg_testkit::headless::{build_headless_app, run_fixed_updates};
 
 /// The cooked directory of this repository; the cooker must have run.
@@ -49,11 +49,12 @@ fn scripted_input_walks_from_d01_to_d02() {
     }
 
     // Hold forward for five seconds of ticks: 6 m to the door, through it.
-    // `move_y` is a 127-scale axis (4.2: `stick = raw / 127`).
-    app.insert_resource(ActiveInput(PlayerInput {
+    // `move_y` is a 127-scale axis (4.2: `stick = raw / 127`); `send_input`
+    // carries it to the simulation every tick.
+    app.world_mut().resource_mut::<ufg::input::CurrentInput>().0 = PlayerInput {
         move_y: 127,
         ..PlayerInput::default()
-    }));
+    };
     run_fixed_updates(&mut app, 320);
 
     let sim = app.world().resource::<MatchSim>();

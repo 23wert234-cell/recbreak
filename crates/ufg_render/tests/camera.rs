@@ -4,13 +4,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use bevy::app::{App, Startup, Update};
-use bevy::ecs::message::Messages;
-use bevy::input::mouse::MouseMotion;
 use bevy::math::Vec3;
 use bevy::prelude::*;
 use ufg_core::data::{CAMERA_RON, Camera, PLAYER_RON, Player, Section, parse_file};
 use ufg_render::camera::*;
-use ufg_render::{LensMaterial, RenderPlugin, WorldCamera};
+use ufg_render::{LensMaterial, MousePending, RenderPlugin, WorldCamera};
 
 fn section_name(section: &Section) -> &'static str {
     match section {
@@ -421,9 +419,9 @@ fn death_camera_falls() {
 fn mouse_moves_the_camera_in_the_same_frame() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
-    // MinimalPlugins has no InputPlugin; the placement system reads the
-    // mouse messages, so the message resource must exist.
-    app.init_resource::<Messages<MouseMotion>>();
+    // Bug #47: the camera shows the counts no tick has taken, held in
+    // `MousePending`.
+    app.init_resource::<MousePending>();
     // MinimalPlugins has no AssetPlugin: the embedded shader registry and
     // the asset resources the plugin build and setup system need must
     // exist before RenderPlugin::build runs.
@@ -447,10 +445,7 @@ fn mouse_moves_the_camera_in_the_same_frame() {
 
     // A mouse delta of 400°: the elliptical limit (9° hip yaw) overflows
     // into the view, so the view yaw jumps by ~391° in this frame.
-    let mut messages = app.world_mut().resource_mut::<Messages<MouseMotion>>();
-    messages.write(MouseMotion {
-        delta: Vec2::new(400.0 / DEG_PER_COUNT, 0.0),
-    });
+    app.world_mut().resource_mut::<MousePending>().counts = [(400.0 / DEG_PER_COUNT) as i64, 0];
 
     // Frame 2: the same frame carries the movement.
     app.world_mut().run_schedule(Update);
