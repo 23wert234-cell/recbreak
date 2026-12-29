@@ -375,7 +375,7 @@ fn nearest_door_yaw_deg(x: f64, z: f64, doors: &[&Door]) -> f64 {
         }
     }
     match best {
-        Some((dx, dz)) => dz.atan2(dx).to_degrees(),
+        Some((dx, dz)) => dx.atan2(-dz).to_degrees(),
         None => 0.0,
     }
 }
