@@ -23,6 +23,7 @@ use ufg_sim::aim::step_aim;
 pub mod camera;
 pub mod lens;
 pub mod testscene;
+pub mod visibility;
 
 pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
 pub use lens::{LensMaterial, LensUniformData};
@@ -68,6 +69,7 @@ impl Plugin for RenderPlugin {
             .add_plugins(Material2dPlugin::<LensMaterial>::default())
             .add_systems(Startup, setup_two_cameras)
             .add_systems(Update, (load_view_data, place_view_camera).chain())
+            .add_systems(Update, visibility::apply_room_visibility)
             .add_systems(Update, sync_world_image);
     }
 }
