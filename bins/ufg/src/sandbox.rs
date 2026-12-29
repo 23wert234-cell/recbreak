@@ -402,7 +402,7 @@ fn placeholder_texture(
 /// node.
 fn dress_materials(
     mut commands: Commands,
-    mut materials: Option<ResMut<Assets<StandardMaterial>>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
     asset_server: Res<AssetServer>,
     dir: Res<SandboxDir>,
     table: Res<WorldMaterials>,
