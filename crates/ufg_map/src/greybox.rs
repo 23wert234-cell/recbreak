@@ -20,6 +20,13 @@ pub struct Greybox {
 
 const LEAF_THICKNESS_M: f32 = 0.04;
 
+/// Tolerance for equal coordinates (12.8).
+const EPS: f32 = 0.001;
+
+/// Bug #57: the flat ceiling of a room under a room above whose floor slab
+/// touches the ceiling sits this far below the ceiling height.
+const ABOVE_CEILING_OFFSET_M: f32 = 0.002;
+
 /// Accumulates the vertex data of one mesh (12.8: positions, flat normals,
 /// tangents, UV0).
 struct MeshBuf {
@@ -62,6 +69,8 @@ pub fn build(id: &str) -> Result<Greybox, String> {
     }
 
     let mut meshes: Vec<crate::glb::FullMesh> = Vec::new();
+    // Bug #57 rule 1: the flat ceilings under rooms above.
+    let fills = above_ceiling_fills(&layout);
     let mut names: Vec<String> = Vec::new();
     for ((room, surface), solids) in &groups {
         let room_id = layout
@@ -83,7 +92,30 @@ pub fn build(id: &str) -> Result<Greybox, String> {
             indices: Vec::new(),
         };
         for solid in solids {
-            push_solid(solid, &mut buf);
+            // Bug #57: the room box of this solid's room drives both draw
+            // rules (see `push_solid`).
+            let bounds = room_bounds(&layout.rooms, *room);
+            push_solid(solid, bounds, &mut buf);
+        }
+        // Bug #57 rule 1: one flat rectangle facing down at `c − 0.002 m`
+        // in the room's `Wall` mesh, where the ceiling is a hole because a
+        // room above has its floor slab directly at the ceiling height.
+        if let Some(r) = layout.rooms.get(*room as usize)
+            && crate::surface_of(&r.wall) == *surface
+        {
+            let y = r.y[1] as f32 - ABOVE_CEILING_OFFSET_M;
+            for &[x0, x1, z0, z1] in &fills[*room as usize] {
+                // Same winding as the bottom face of a box (12.8).
+                push_quad(
+                    [x0, y, z0],
+                    [x1, y, z0],
+                    [x1, y, z1],
+                    [x0, y, z1],
+                    [0.0, -1.0, 0.0],
+                    [0.0; 3],
+                    &mut buf,
+                );
+            }
         }
         names.push(name.clone());
         meshes.push(crate::glb::FullMesh {
@@ -135,7 +167,13 @@ pub fn build(id: &str) -> Result<Greybox, String> {
                 uv: Vec::new(),
                 indices: Vec::new(),
             };
-            push_box(min, max, translation, &mut buf);
+            push_box(
+                min,
+                max,
+                translation,
+                [true, false, false, false, false, false],
+                &mut buf,
+            );
             names.push(name.clone());
             meshes.push(crate::glb::FullMesh {
                 name,
@@ -151,8 +189,9 @@ pub fn build(id: &str) -> Result<Greybox, String> {
     }
 
     // 6.7.5: one low-polygon shadow proxy per map: walls, slabs, stairs and
-    // cover above 1.0 m, as boxes and wedges only.
-    let proxy = shadow_proxy_mesh(&geometry);
+    // cover above 1.0 m, as boxes and wedges only. Bug #57 rule 2 applies
+    // here too.
+    let proxy = shadow_proxy_mesh(&geometry, &layout.rooms);
     names.push("shadow_proxy".to_string());
     meshes.push(crate::glb::FullMesh {
         name: "shadow_proxy".to_string(),
@@ -173,9 +212,101 @@ pub fn build(id: &str) -> Result<Greybox, String> {
     })
 }
 
+/// The bounds of one room as `[x0, x1, z0, z1, y0, y1]`.
+fn room_bounds(rooms: &[ufg_core::data::Room], room: u8) -> Option<[f32; 6]> {
+    let r = rooms.get(room as usize)?;
+    Some([
+        r.x[0] as f32,
+        r.x[1] as f32,
+        r.z[0] as f32,
+        r.z[1] as f32,
+        r.y[0] as f32,
+        r.y[1] as f32,
+    ])
+}
+
+/// Bug #57 rule 1: per room, the rectangles that get a flat ceiling — for
+/// every room above whose floor slab directly touches this room's ceiling
+/// (thickness 0, kind `hole`), the room above inside this room, without the
+/// holes of this room.
+fn above_ceiling_fills(layout: &ufg_core::data::Layout) -> Vec<Vec<[f32; 4]>> {
+    let mut fills: Vec<Vec<[f32; 4]>> = vec![Vec::new(); layout.rooms.len()];
+    for (ri, r) in layout.rooms.iter().enumerate() {
+        let cuts: Vec<[f32; 4]> = layout
+            .holes
+            .iter()
+            .filter(|h| h.below == r.id)
+            .map(|h| [h.x[0] as f32, h.x[1] as f32, h.z[0] as f32, h.z[1] as f32])
+            .collect();
+        for o in &layout.rooms {
+            let gap = o.y[0] - r.y[1];
+            if gap <= 0.001 || gap > 1.5 || o.y[0] - 0.40 - r.y[1] > 0.001 {
+                continue;
+            }
+            let base = [r.x[0] as f32, r.x[1] as f32, r.z[0] as f32, r.z[1] as f32];
+            let above = [o.x[0] as f32, o.x[1] as f32, o.z[0] as f32, o.z[1] as f32];
+            if let Some(hit) = intersect(base, above) {
+                fills[ri].extend(subtract_rects(hit, &cuts));
+            }
+        }
+    }
+    fills
+}
+
+/// The intersection of two `[x0, x1, z0, z1]` rectangles, or `None`.
+fn intersect(a: [f32; 4], b: [f32; 4]) -> Option<[f32; 4]> {
+    let x0 = a[0].max(b[0]);
+    let x1 = a[1].min(b[1]);
+    let z0 = a[2].max(b[2]);
+    let z1 = a[3].min(b[3]);
+    if x1 > x0 && z1 > z0 {
+        Some([x0, x1, z0, z1])
+    } else {
+        None
+    }
+}
+
+/// A base rectangle without the cut rectangles: split at every cut
+/// boundary and keep the cells no cut covers.
+fn subtract_rects(base: [f32; 4], cuts: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    let mut xs = vec![base[0], base[1]];
+    let mut zs = vec![base[2], base[3]];
+    for c in cuts {
+        for v in [c[0], c[1]] {
+            if v > base[0] && v < base[1] {
+                xs.push(v);
+            }
+        }
+        for v in [c[2], c[3]] {
+            if v > base[2] && v < base[3] {
+                zs.push(v);
+            }
+        }
+    }
+    xs.sort_by(f32::total_cmp);
+    zs.sort_by(f32::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() < EPS);
+    zs.dedup_by(|a, b| (*a - *b).abs() < EPS);
+    let mut out = Vec::new();
+    for i in 0..xs.len().saturating_sub(1) {
+        for j in 0..zs.len().saturating_sub(1) {
+            let cell = [xs[i], xs[i + 1], zs[j], zs[j + 1]];
+            let cx = (cell[0] + cell[1]) / 2.0;
+            let cz = (cell[2] + cell[3]) / 2.0;
+            let covered = cuts
+                .iter()
+                .any(|c| c[0] <= cx && c[1] >= cx && c[2] <= cz && c[3] >= cz);
+            if !covered {
+                out.push(cell);
+            }
+        }
+    }
+    out
+}
+
 /// The shadow proxy mesh (6.7.5): walls, slabs (floor and ceiling), stairs
-/// and cover above 1.0 m, boxes and wedges only.
-fn shadow_proxy_mesh(geometry: &Geometry) -> MeshBuf {
+/// and cover above 1.0 m, boxes and wedges only. Bug #57 rule 2 applies.
+fn shadow_proxy_mesh(geometry: &Geometry, rooms: &[ufg_core::data::Room]) -> MeshBuf {
     let mut proxy = MeshBuf {
         positions: Vec::new(),
         normals: Vec::new(),
@@ -185,7 +316,8 @@ fn shadow_proxy_mesh(geometry: &Geometry) -> MeshBuf {
     };
     for solid in &geometry.solids {
         if in_shadow_proxy(solid) {
-            push_solid(solid, &mut proxy);
+            let bounds = room_bounds(rooms, solid.room);
+            push_solid(solid, bounds, &mut proxy);
         }
     }
     proxy
@@ -260,10 +392,19 @@ fn leaf_box(
 /// Appends one solid as world-space triangles with flat normals, tangents and
 /// UV0 (12.8 output rules). Boxes become 6-sided meshes; wedges become a
 /// bottom face, a high-side face, two end triangles and two sloped faces.
-fn push_solid(solid: &Solid, out: &mut MeshBuf) {
-    match &solid.shape {
-        Shape::Box { min, max } => push_box(*min, *max, [0.0; 3], out),
-        Shape::Wedge { min, max, high } => push_wedge(*min, *max, *high, out),
+/// Bug #57 draw rules, computed as a face mask
+/// `[bottom, top, -x, +x, -z, +z]` from `room`, the room box of the solid's
+/// room: a side face of a `Floor` or `Ceiling` solid in the plane of the room
+/// is skipped, the bottom face of a `Wall` solid whose box lies outside the
+/// room is skipped, and the end faces of a thin `Wall` solid are skipped.
+fn push_solid(solid: &Solid, room: Option<[f32; 6]>, out: &mut MeshBuf) {
+    let mut mask = [false; 6];
+    let (min, max) = match &solid.shape {
+        Shape::Box { min, max } => (*min, *max),
+        Shape::Wedge { min, max, high } => {
+            push_wedge(*min, *max, *high, out);
+            return;
+        }
         Shape::Hull { points } => {
             let mut min = [f32::MAX; 3];
             let mut max = [f32::MIN; 3];
@@ -273,15 +414,55 @@ fn push_solid(solid: &Solid, out: &mut MeshBuf) {
                     max[i] = max[i].max(p[i]);
                 }
             }
-            push_box(min, max, [0.0; 3], out);
+            (min, max)
         }
+    };
+    match solid.part {
+        Part::Floor | Part::Ceiling => {
+            if let Some(b) = room {
+                mask[2] = (min[0] - b[0]).abs() < EPS;
+                mask[3] = (max[0] - b[1]).abs() < EPS;
+                mask[4] = (min[2] - b[2]).abs() < EPS;
+                mask[5] = (max[2] - b[3]).abs() < EPS;
+            }
+        }
+        Part::Wall => {
+            if let Some(b) = room {
+                // The ground or the slab of the room below hides the bottom,
+                // and the floor slab hides a bottom at the floor plane.
+                mask[0] = min[0] < b[0] - EPS
+                    || max[0] > b[1] + EPS
+                    || min[2] < b[2] - EPS
+                    || max[2] > b[3] + EPS
+                    || (min[1] - b[4]).abs() < EPS;
+            }
+            // End faces: a wall thin in Z ends in its ±X faces, a wall thin in
+            // X in its ±Z faces. At a corner the crossing wall covers the
+            // plane, and at the map edge the face looks outside.
+            if max[2] - min[2] < 1.0 {
+                mask[2] = true;
+                mask[3] = true;
+            }
+            if max[0] - min[0] < 1.0 {
+                mask[4] = true;
+                mask[5] = true;
+            }
+        }
+        _ => {}
     }
+    push_box(min, max, [0.0; 3], mask, out);
 }
 
 /// Six axis-aligned faces, each with its own vertices (flat normals), a
 /// tangent and UV0 from the world position: floors and tops (X, Z), sides
 /// facing X (Z, −Y), sides facing Z (X, −Y) (12.8).
-fn push_box(min: [f32; 3], max: [f32; 3], translation: [f32; 3], out: &mut MeshBuf) {
+fn push_box(
+    min: [f32; 3],
+    max: [f32; 3],
+    translation: [f32; 3],
+    mask: [bool; 6],
+    out: &mut MeshBuf,
+) {
     let x0 = min[0];
     let y0 = min[1];
     let z0 = min[2];
@@ -296,17 +477,30 @@ fn push_box(min: [f32; 3], max: [f32; 3], translation: [f32; 3], out: &mut MeshB
     let f = [x1, y0, z1];
     let g = [x1, y1, z1];
     let h = [x0, y1, z1];
-    push_quad(a, b, f, e, [0.0, -1.0, 0.0], translation, out);
+    // Bug #57: the mask selects the faces that are not drawn.
+    if !mask[0] {
+        push_quad(a, b, f, e, [0.0, -1.0, 0.0], translation, out);
+    }
 
-    push_quad(d, h, g, c, [0.0, 1.0, 0.0], translation, out);
+    if !mask[1] {
+        push_quad(d, h, g, c, [0.0, 1.0, 0.0], translation, out);
+    }
 
-    push_quad(a, e, h, d, [-1.0, 0.0, 0.0], translation, out);
+    if !mask[2] {
+        push_quad(a, e, h, d, [-1.0, 0.0, 0.0], translation, out);
+    }
 
-    push_quad(b, c, g, f, [1.0, 0.0, 0.0], translation, out);
+    if !mask[3] {
+        push_quad(b, c, g, f, [1.0, 0.0, 0.0], translation, out);
+    }
 
-    push_quad(a, d, c, b, [0.0, 0.0, -1.0], translation, out);
+    if !mask[4] {
+        push_quad(a, d, c, b, [0.0, 0.0, -1.0], translation, out);
+    }
 
-    push_quad(e, f, g, h, [0.0, 0.0, 1.0], translation, out);
+    if !mask[5] {
+        push_quad(e, f, g, h, [0.0, 0.0, 1.0], translation, out);
+    }
 }
 
 /// A wedge: bottom face at `min[1]`, the high side at `max[1]`, the opposite
@@ -592,7 +786,17 @@ mod tests {
             portals: Vec::new(),
             doors: Vec::new(),
         };
-        let proxy = shadow_proxy_mesh(&geometry);
+        let rooms = vec![ufg_core::data::Room {
+            id: "T0".to_string(),
+            name: String::new(),
+            x: [-10.0, 10.0],
+            z: [-10.0, 10.0],
+            y: [-10.0, 10.0],
+            floor: String::new(),
+            wall: String::new(),
+            tags: Vec::new(),
+        }];
+        let proxy = shadow_proxy_mesh(&geometry, &rooms);
         // Five solids in (four boxes and one cover above 1.0 m): 12 triangles
         // (36 indices) and 24 vertices per box.
         assert_eq!(proxy.indices.len(), 5 * 36);
@@ -609,8 +813,47 @@ mod tests {
             uv: Vec::new(),
             indices: Vec::new(),
         };
-        push_box([0.0, 0.0, 0.0], [2.0, 1.0, 3.0], [0.0; 3], &mut out);
+        push_box(
+            [0.0, 0.0, 0.0],
+            [2.0, 1.0, 3.0],
+            [0.0; 3],
+            [false; 6],
+            &mut out,
+        );
         assert_eq!(out.indices.len(), 36, "one box is 12 triangles");
+        // Bug #57 rule 2: the four side faces in the room planes are not
+        // drawn; the bottom and the top keep their two triangles.
+        let mut clipped = MeshBuf {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            tangents: Vec::new(),
+            uv: Vec::new(),
+            indices: Vec::new(),
+        };
+        push_box(
+            [0.0, 0.0, 0.0],
+            [2.0, 1.0, 3.0],
+            [0.0; 3],
+            [false, false, true, true, true, true],
+            &mut clipped,
+        );
+        assert_eq!(clipped.indices.len(), 12, "four side faces are not drawn");
+        // Bug #57 rule 3: an exterior wall piece loses its bottom face.
+        let mut no_bottom = MeshBuf {
+            positions: Vec::new(),
+            normals: Vec::new(),
+            tangents: Vec::new(),
+            uv: Vec::new(),
+            indices: Vec::new(),
+        };
+        push_box(
+            [0.0, 0.0, 0.0],
+            [2.0, 1.0, 3.0],
+            [0.0; 3],
+            [true, false, false, false, false, false],
+            &mut no_bottom,
+        );
+        assert_eq!(no_bottom.indices.len(), 30, "the bottom face is not drawn");
         let dirs = [
             [1.0, 0.0, 0.0],
             [-1.0, 0.0, 0.0],

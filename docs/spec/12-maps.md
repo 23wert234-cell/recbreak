@@ -695,10 +695,14 @@ The table is a constant in `ufg_map::props`. A prop name that is not in it is an
 
 | Item | Rule |
 |---|---|
-| Meshes | One mesh per room and surface, named `<room>__<surface>`, plus one mesh per door leaf, named `door_<id>_0` and `door_<id>_1`, closed, with the origin at the hinge |
+| Meshes | One mesh per room and surface, named `<room>__<surface>`, plus one mesh per door leaf, named `door_<id>_0` and `door_<id>_1`, a box without its bottom face (the floor slab hides it), with the origin at the hinge |
 | Vertex data | Positions, flat normals, tangents, UV0; UV1 = UV0 |
 | UV0 | 1 m per UV unit from the world position: floors and tops (X, Z), sides facing X (Z, −Y), sides facing Z (X, −Y) |
 | Material name | `<surface>_plain` (6.6). The `.glb` contains only the name; the client creates the material from `materials.ron` |
+| Ceilings under rooms above | Where a room above has its floor slab directly at the ceiling height (12.8 `Ceiling` thickness 0, kind `hole`), the drawn ceiling is one flat rectangle facing down at `c − 0.002 m` in the mesh `<room>__<surface>` of the room's `Wall` surface: the rectangle of the room above inside this room, without its holes. The slab underside is not drawn (6.7 hides the room above) |
+| Side faces in room planes | A side face of a `Floor` or `Ceiling` solid that lies in the plane of one X or Z bound of its own room is not written, so faces in one plane do not flicker |
+| End faces of walls | The end faces of a `Wall` solid are not written: a wall thin in Z ends in its ±X faces, a wall thin in X in its ±Z faces. At a corner the crossing wall covers the plane, at the map edge the face looks outside |
+| Bottom faces | The bottom face of a `Wall` solid is not written when its box lies outside the room box (the ground or the ceiling slab of the room below hides it) or when it lies in the floor plane of its room (the floor slab hides it). The bottom face of a door leaf is not written: the floor slab hides it |
 | Not in the file | Solids of part `Opening` |
 
 ### Checks
