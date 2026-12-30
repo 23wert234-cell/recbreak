@@ -28,7 +28,7 @@ pub mod testscene;
 pub mod visibility;
 
 pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
-pub use lens::{LensMaterial, LensUniformData};
+pub use lens::LensMaterial;
 
 /// The raw mouse counts of the frame that no tick has taken yet (bug #47,
 /// SPEC.md 13.5): [`ufg::input`] adds every frame's motion to `counts` in
@@ -196,7 +196,6 @@ fn setup_two_cameras(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<LensMaterial>>,
     scale: Res<RenderScale>,
-    settings: Res<CameraSettings>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     let res = window_resolution(&windows);
@@ -220,7 +219,6 @@ fn setup_two_cameras(
     // The full-screen quad that shows the world image through the lens
     // projection (SPEC.md 6.1, 6.3).
     let material = materials.add(LensMaterial {
-        lens: lens::LensUniformData::new(aspect_of(res), f64::from(settings.fov_deg)),
         world_image: image.clone(),
     });
     commands.spawn((
@@ -234,7 +232,7 @@ fn setup_two_cameras(
     ));
 }
 
-/// Keeps the world image, the quad, the lens uniforms and the angle of the
+/// Keeps the world image, the quad and the angle of the
 /// world camera at what the render scale, the window and the field of view
 /// ask for (SPEC.md 6.1, 6.3). Recreates the
 /// image when the size changes.
@@ -254,11 +252,9 @@ fn sync_world_image(
     else {
         return;
     };
-    // 6.3: the lens stretches the source image over the window, so the world
-    // camera must see exactly the angle the lens expects.
-    let uniform = lens::LensUniformData::new(aspect_of(res), f64::from(settings.fov_deg));
+    // 6.3: the world camera has the field of view of the setting.
     if let Projection::Perspective(perspective) = &mut *projection {
-        perspective.fov = 2.0 * uniform.half_y.atan();
+        perspective.fov = lens::vertical_fov(f64::from(settings.fov_deg), aspect_of(res)) as f32;
     }
     let Some(current) = target.as_image() else {
         return;
@@ -269,9 +265,6 @@ fn sync_world_image(
     });
     if size_matches {
         transform.scale = quad_scale(res);
-        if let Some(mut mat) = materials.get_mut(material) {
-            mat.lens = uniform;
-        }
         return;
     }
     let old = current.clone();
@@ -281,7 +274,6 @@ fn sync_world_image(
         .insert(RenderTarget::Image(new.clone().into()));
     transform.scale = quad_scale(res);
     if let Some(mut mat) = materials.get_mut(material) {
-        mat.lens = uniform;
         mat.world_image = new.clone();
     }
     images.remove(&old);

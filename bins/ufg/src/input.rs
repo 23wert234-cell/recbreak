@@ -63,7 +63,7 @@ impl InputCollector {
     }
 
     /// Build this tick's [`PlayerInput`] from the raw state. `sensitivity`
-    /// is the 13.4 mouse sensitivity (default 2.0).
+    /// is the 13.4 mouse sensitivity (default 3.0).
     pub fn collect(&mut self, raw: &RawInput, sensitivity: f32) -> PlayerInput {
         let mut input = PlayerInput {
             move_x: raw.move_x.clamp(-127, 127),

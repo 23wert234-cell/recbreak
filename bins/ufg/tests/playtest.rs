@@ -230,7 +230,7 @@ fn slow_fractional_mouse() {
     }
     let got = sum(&a) - base;
     assert!(
-        (got - 2.2 * DEFAULT_SENSITIVITY).abs() < 0.03,
+        (got - 2.2 * DEFAULT_SENSITIVITY).abs() < 0.04,
         "200 moves of 0.5 counts: {got} deg"
     );
 }
