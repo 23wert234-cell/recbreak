@@ -317,7 +317,7 @@ pub fn place_view_camera(
     let dt = time.delta_secs();
 
     // 4.7 step 2: the counts no tick has taken yet through step_aim, same
-    // frame, and only the part this call has not shown before (bug #47).
+    // frame. The view starts from the simulation in every frame.
     let counts = [
         pending.counts[0] - pending.taken[0],
         pending.counts[1] - pending.taken[1],

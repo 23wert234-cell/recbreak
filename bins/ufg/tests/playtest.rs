@@ -1,5 +1,5 @@
 //! Play tests: real key and mouse messages through the sandbox of the client
-//! (15.7). They need the cooked files of `depot` and `testbox`.
+//! (15.7).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use bevy::app::App;
 use bevy::asset::{AssetApp, AssetPlugin};
@@ -16,6 +16,22 @@ use ufg_render::{
 };
 use ufg_sim::plugin::MatchSim;
 use ufg_testkit::headless::build_headless_app;
+static TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Cook `map` into a new temporary directory.
+fn cook(map: &str) -> std::path::PathBuf {
+    let n = TEMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let out = std::env::temp_dir().join(format!("ufg-playtest-{}-{n}", std::process::id()));
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    ufg_cook::cook::run(
+        &ufg_cook::cook::Kind::Map,
+        Some(map),
+        &ufg_cook::cook::Quality::Draft,
+        &data,
+        &out,
+    )
+    .expect("cook");
+    out
+}
 fn app(map: &str, fps: u32) -> App {
     let mut a = build_headless_app();
     a.add_plugins(InputPlugin)
@@ -39,7 +55,7 @@ fn app(map: &str, fps: u32) -> App {
     a.world_mut()
         .spawn((WorldCamera, Transform::default(), Projection::default()));
     a.add_systems(Update, place_view_camera);
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cooked");
+    let dir = cook(map);
     ufg::sandbox::install_sandbox_in(&mut a, map, &dir).unwrap();
     a.insert_resource(TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1.0 / fps as f64),

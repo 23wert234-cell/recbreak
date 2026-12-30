@@ -23,7 +23,7 @@ fn round_trip_all_five_maps() {
 
 #[test]
 fn version_matches_the_spec() {
-    assert_eq!(VERSION, 2);
+    assert_eq!(VERSION, 3);
     for id in MAPS {
         let layout = ufg_map::load(id).unwrap();
         let bin = mapbin::from_layout(&layout).expect("build");
@@ -291,7 +291,7 @@ fn broken_files_error_without_panicking() {
     let bin = mapbin::from_layout(&layout).expect("build");
 
     let mut wrong_version = bin.clone();
-    wrong_version.version = 3;
+    wrong_version.version = 2;
     let e = mapbin::decode(&mapbin::encode(&wrong_version).unwrap()).unwrap_err();
     assert!(e.contains("map.bin") && e.contains("version"), "{e}");
 

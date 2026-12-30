@@ -445,7 +445,7 @@ fn mouse_moves_the_camera_in_the_same_frame() {
 
     // A mouse delta of 400°: the elliptical limit (9° hip yaw) overflows
     // into the view, so the view yaw jumps by ~391° in this frame.
-    app.world_mut().resource_mut::<MousePending>().counts = [(400.0 / DEG_PER_COUNT) as i64, 0];
+    app.world_mut().resource_mut::<MousePending>().counts = [f64::from(400.0 / DEG_PER_COUNT), 0.0];
 
     // Frame 2: the same frame carries the movement.
     app.world_mut().run_schedule(Update);

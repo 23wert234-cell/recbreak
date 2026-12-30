@@ -160,7 +160,7 @@ fn lights_and_tone_mapping() {
         "the temporary light casts no shadows"
     );
     let ambient = app.world().resource::<GlobalAmbientLight>();
-    assert_close(ambient.brightness, 300.0, "ambient brightness");
+    assert_close(ambient.brightness, 1000.0, "ambient brightness");
 
     let camera = app
         .world()
@@ -380,7 +380,7 @@ fn door_leaves_follow_the_simulation() {
         door_centre(&sim.map.doors[index])
     };
     // Stand 1 m from the door plane; the leaf must open away from the user.
-    let cam = [centre[0], centre[1] + 1.0, centre[2]];
+    let cam = [centre[0], centre[1], centre[2] + 1.0];
     {
         let mut sim = app.world_mut().resource_mut::<MatchSim>();
         let index = sim

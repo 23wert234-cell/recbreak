@@ -292,25 +292,22 @@ fn no_input_reaches_game_while_open() {
     let before = app.world().resource::<ufg::input::CurrentInput>().0.move_y;
     assert!(before > 0, "W did not reach the game: {before}");
 
-    // F1 opens the console; releasing W no longer reaches the game.
+    // F1 opens the console: the game sees no keys, W is still held.
     press_key(&mut app, KeyCode::F1);
     assert!(app.world().resource::<ConsoleOpen>().0);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .release(KeyCode::KeyW);
     app.update();
     let during = app.world().resource::<ufg::input::CurrentInput>().0.move_y;
     assert_eq!(
-        during, before,
+        during, 0,
         "input reached the game while the console is open"
     );
 
-    // F1 closes it; the release reaches the game again.
+    // F1 closes it; W, still held, reaches the game again.
     press_key(&mut app, KeyCode::F1);
     assert!(!app.world().resource::<ConsoleOpen>().0);
     app.update();
     let after = app.world().resource::<ufg::input::CurrentInput>().0.move_y;
-    assert_eq!(after, 0, "the release did not reach the game after closing");
+    assert_eq!(after, before, "W did not reach the game after closing");
 }
 
 /// The console window: top, full width, 40 % of the height, `#0B0D0C` at

@@ -320,9 +320,7 @@ fn sync_doors(sim: Res<MatchSim>, mut visibility: ResMut<MapVisibility>) {
     visibility.closed_doors = closed_doors_of(&sim);
 }
 
-/// Bug #48 (1.13): despawn the old world root and every entity under it.
-/// `World` has no recursive despawn; the scan is over the whole world, which
-/// is a map worth of entities.
+/// Remove the old map; children go with their parent.
 pub(crate) fn despawn_world(world: &mut World, root: Entity) {
     world.despawn(root);
 }
