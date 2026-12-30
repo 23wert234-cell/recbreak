@@ -137,10 +137,10 @@ impl Hash for LensUniformData {
 }
 
 impl LensUniformData {
-    /// Builds the uniforms for a window of the given aspect ratio, at the
-    /// default field of view (SPEC.md 6.3).
-    pub fn new(aspect: f64) -> Self {
-        let a_const = lens_a(f64::from(DEFAULT_FOV_DEG), aspect);
+    /// Builds the uniforms for a window of the given aspect ratio and
+    /// the horizontal field of view on screen `f_deg` (SPEC.md 6.3).
+    pub fn new(aspect: f64, f_deg: f64) -> Self {
+        let a_const = lens_a(f_deg, aspect);
         let (half_x, half_y, _t) = source_half_extents(aspect, a_const);
         Self {
             aspect: aspect as f32,

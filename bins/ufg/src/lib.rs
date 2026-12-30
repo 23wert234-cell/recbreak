@@ -74,6 +74,8 @@ pub const CONSOLE_COMMANDS: &[&str] = &[
     "show_rooms",
     "bench",
     "quality",
+    "fov",
+    "sensitivity",
 ];
 
 /// SPEC.md 13.7: the console exists in development builds only.

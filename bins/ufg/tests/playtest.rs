@@ -11,6 +11,7 @@ use bevy::math::Vec2;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use ufg_core::data::{CAMERA_RON, PLAYER_RON, Section, parse_file};
+use ufg_render::camera::DEFAULT_SENSITIVITY;
 use ufg_render::{
     CameraMotion, CameraSettings, ViewData, ViewPlayer, WorldCamera, place_view_camera,
 };
@@ -183,8 +184,8 @@ fn view_is_smooth() {
             a.update();
         }
         let sum = |a: &App| {
-            let v = a.world().resource::<ViewPlayer>().aim;
-            v.view_yaw_deg + v.off_yaw_deg
+            // Without a weapon the view alone takes the whole movement (4.6).
+            a.world().resource::<ViewPlayer>().aim.view_yaw_deg
         };
         let base = sum(&a);
         let (mut worst, mut back, mut last, mut n) = (0.0f32, 0, base, 0);
@@ -197,7 +198,7 @@ fn view_is_smooth() {
             n += 10;
             a.update();
             let v = sum(&a);
-            worst = worst.max((v - base - n as f32 * 0.022).abs());
+            worst = worst.max((v - base - n as f32 * 0.022 * DEFAULT_SENSITIVITY).abs());
             if v < last - 0.001 {
                 back += 1;
             }
@@ -229,8 +230,8 @@ fn slow_fractional_mouse() {
     }
     let got = sum(&a) - base;
     assert!(
-        (got - 2.2).abs() < 0.02,
-        "200 moves of 0.5 counts: {got} deg, want 2.2"
+        (got - 2.2 * DEFAULT_SENSITIVITY).abs() < 0.03,
+        "200 moves of 0.5 counts: {got} deg"
     );
 }
 #[test]
@@ -254,4 +255,43 @@ fn console_stops_walking() {
     }
     let moved = a.world().resource::<MatchSim>().player.pos[0] - x;
     assert!(moved.abs() < 0.01, "moved {moved} m with the console open");
+}
+
+/// 13.7: `sensitivity` changes how far the mouse turns the view, `fov` the
+/// setting the lens uses; wrong values change nothing.
+#[test]
+fn console_changes_mouse_speed_and_field_of_view() {
+    let mut a = app("testbox", 64);
+    let turn = |a: &mut App| {
+        let yaw = |a: &App| a.world().resource::<MatchSim>().aim.view_yaw_deg;
+        let before = yaw(a);
+        a.world_mut()
+            .resource_mut::<Messages<MouseMotion>>()
+            .write(MouseMotion {
+                delta: Vec2::new(500.0, 0.0),
+            });
+        for _ in 0..4 {
+            a.update();
+        }
+        yaw(a) - before
+    };
+    let normal = turn(&mut a);
+    assert!(
+        (normal - 11.0 * DEFAULT_SENSITIVITY).abs() < 0.02,
+        "{normal}"
+    );
+    assert_eq!(
+        ufg::console::run_console_line(&mut a, "sensitivity 4"),
+        "sensitivity 4"
+    );
+    let fast = turn(&mut a);
+    assert!((fast - 44.0).abs() < 0.02, "{fast}");
+    assert!(ufg::console::run_console_line(&mut a, "sensitivity 0").contains("out of range"));
+    assert_eq!(
+        ufg::console::run_console_line(&mut a, "sensitivity"),
+        "sensitivity 4"
+    );
+    assert_eq!(ufg::console::run_console_line(&mut a, "fov 90"), "fov 90");
+    assert!(ufg::console::run_console_line(&mut a, "fov 200").contains("out of range"));
+    assert_eq!(a.world().resource::<CameraSettings>().fov_deg, 90.0);
 }

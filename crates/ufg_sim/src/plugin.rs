@@ -19,7 +19,7 @@ use ufg_core::data::Player;
 use ufg_core::input::{Buttons, PlayerInput};
 use ufg_map::mapbin::MapBin;
 
-use crate::aim::{AimState, step_aim};
+use crate::aim::{AimState, step_aim, step_look};
 use crate::doors::{Body, DoorSim, side_of, step_door, use_door};
 use crate::movement::{
     MotorState, MoveInput, World, camera_position, capsule_height, step_lean, step_move,
@@ -78,6 +78,9 @@ pub struct MatchSim {
     pub dummy_yaw_deg: f32,
     /// 4.2 aiming factor; no weapon yet, so always 0.
     pub ads_t: f32,
+    /// A weapon is in the hands: the mouse moves the barrel first (4.6).
+    /// Always false until WPN-01.
+    pub armed: bool,
     /// Gate: zero movement and fire while dead (1.7). Damage arrives in M2.
     pub dead: bool,
     /// 13.7 `noclip` (PLR-02): the own Body flies without collision.
@@ -113,6 +116,7 @@ impl MatchSim {
                 ..AimState::default()
             },
             ads_t: 0.0,
+            armed: false,
             dead: false,
             noclip: false,
         }
@@ -276,5 +280,6 @@ pub fn aim_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
         active.0.look_dx as f32 * UNIT_DEG,
         -(active.0.look_dy as f32) * UNIT_DEG,
     ];
-    sim.aim = step_aim(&sim.aim, delta, sim.ads_t, TICK_S, &sim.cfg);
+    let step = if sim.armed { step_aim } else { step_look };
+    sim.aim = step(&sim.aim, delta, sim.ads_t, TICK_S, &sim.cfg);
 }

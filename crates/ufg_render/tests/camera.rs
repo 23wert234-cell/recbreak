@@ -482,3 +482,55 @@ fn mouse_moves_the_camera_in_the_same_frame() {
         other => panic!("expected a perspective camera, got {other:?}"),
     }
 }
+
+/// 6.3: the picture has the field of view of the setting. A point 50° to the
+/// right is at the right edge of a 16:9 window at F = 100°, a point 42.5° to
+/// the right at F = 85°. The world camera once kept Bevy's default of 45°, so
+/// the edge showed only 30°.
+#[test]
+fn the_screen_edge_is_at_the_field_of_view() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()));
+    app.init_resource::<MousePending>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<LensMaterial>>()
+        .add_plugins(RenderPlugin);
+    app.world_mut().spawn((
+        bevy::window::Window {
+            resolution: bevy::window::WindowResolution::new(1280, 720),
+            ..Default::default()
+        },
+        bevy::window::PrimaryWindow,
+    ));
+    app.world_mut().run_schedule(Startup);
+    let aspect = 1280.0 / 720.0;
+    for f in [100.0f64, 85.0, 110.0] {
+        app.world_mut().resource_mut::<CameraSettings>().fov_deg = f as f32;
+        app.world_mut().run_schedule(Update);
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Projection, With<WorldCamera>>();
+        let Projection::Perspective(camera) = query.single(world).expect("camera") else {
+            panic!("no perspective camera");
+        };
+        // Where the camera draws the point in its image (0..1).
+        let half = (f64::from(camera.fov) / 2.0).tan() * aspect;
+        let source = 0.5 + 0.5 * (f / 2.0).to_radians().tan() / half;
+        // Where the lens on the screen shows that place, read from the
+        // material the lens camera draws with.
+        let lens = world
+            .resource::<Assets<LensMaterial>>()
+            .iter()
+            .next()
+            .expect("lens material")
+            .1
+            .lens;
+        let uv = ufg_render::lens::source_uv_to_window_uv(
+            [source, 0.5],
+            aspect,
+            f64::from(lens.a_const),
+            0.0001,
+        );
+        assert!((uv[0] - 1.0).abs() < 0.001, "F {f}: edge at {uv:?}");
+    }
+}

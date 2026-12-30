@@ -99,7 +99,7 @@ One fragment shader, `lens.wesl`. Projection: rectilinear source to stereographi
 | `A` | `tan(F/4) · sqrt(a² + 1) / a` |
 | `T` | `2A / (1 − A²)` |
 | Source half extents | `X = T · a / sqrt(a² + 1)`, `Y = T / sqrt(a² + 1)` |
-| Vertical field of view of `WorldCamera` | `2 · atan(Y)`, aspect `a` |
+| Vertical field of view of `WorldCamera` | `2 · atan(Y)`, aspect `a`. Set every frame from the same values as the lens uniform; Bevy's default of 45° makes the picture 1.8 times too big |
 
 Per pixel, with `uv` in 0..1:
 

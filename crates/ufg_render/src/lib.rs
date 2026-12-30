@@ -20,7 +20,7 @@ use bevy::shape::Rectangle;
 use bevy::sprite_render::{Material2dPlugin, MeshMaterial2d};
 use bevy::window::PrimaryWindow;
 use ufg_core::data::{CAMERA_RON, PLAYER_RON, Section, parse_file};
-use ufg_sim::aim::step_aim;
+use ufg_sim::aim::{step_aim, step_look};
 
 pub mod camera;
 pub mod lens;
@@ -114,8 +114,10 @@ impl Plugin for RenderPlugin {
         .add_systems(Startup, setup_temporary_lights)
         .add_systems(Startup, setup_two_cameras)
         .add_systems(Update, (load_view_data, place_view_camera).chain())
-        .add_systems(Update, visibility::apply_room_visibility)
-        .add_systems(Update, sync_world_image);
+        .add_systems(
+            Update,
+            (sync_world_image, visibility::apply_room_visibility).chain(),
+        );
     }
 }
 
@@ -194,6 +196,7 @@ fn setup_two_cameras(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<LensMaterial>>,
     scale: Res<RenderScale>,
+    settings: Res<CameraSettings>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     let res = window_resolution(&windows);
@@ -217,7 +220,7 @@ fn setup_two_cameras(
     // The full-screen quad that shows the world image through the lens
     // projection (SPEC.md 6.1, 6.3).
     let material = materials.add(LensMaterial {
-        lens: lens::LensUniformData::new(aspect_of(res)),
+        lens: lens::LensUniformData::new(aspect_of(res), f64::from(settings.fov_deg)),
         world_image: image.clone(),
     });
     commands.spawn((
@@ -231,25 +234,32 @@ fn setup_two_cameras(
     ));
 }
 
-/// Keeps the world image, the quad and the lens uniforms at the size the
-/// render scale and the window ask for (SPEC.md 6.1, 6.3). Recreates the
+/// Keeps the world image, the quad, the lens uniforms and the angle of the
+/// world camera at what the render scale, the window and the field of view
+/// ask for (SPEC.md 6.1, 6.3). Recreates the
 /// image when the size changes.
 fn sync_world_image(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    scale: Res<RenderScale>,
+    (scale, settings): (Res<RenderScale>, Res<CameraSettings>),
     windows: Query<&Window, With<PrimaryWindow>>,
-    world_cameras: Query<(Entity, &RenderTarget), With<WorldCamera>>,
+    mut world_cameras: Query<(Entity, &RenderTarget, &mut Projection), With<WorldCamera>>,
     mut quads: Query<(&MeshMaterial2d<LensMaterial>, &mut Transform), With<LensQuad>>,
     mut materials: ResMut<Assets<LensMaterial>>,
 ) {
     let res = window_resolution(&windows);
     let want = world_size(res, scale.0);
-    let (Some((camera, target)), Some((material, mut transform))) =
-        (world_cameras.single().ok(), quads.single_mut().ok())
+    let (Some((camera, target, mut projection)), Some((material, mut transform))) =
+        (world_cameras.single_mut().ok(), quads.single_mut().ok())
     else {
         return;
     };
+    // 6.3: the lens stretches the source image over the window, so the world
+    // camera must see exactly the angle the lens expects.
+    let uniform = lens::LensUniformData::new(aspect_of(res), f64::from(settings.fov_deg));
+    if let Projection::Perspective(perspective) = &mut *projection {
+        perspective.fov = 2.0 * uniform.half_y.atan();
+    }
     let Some(current) = target.as_image() else {
         return;
     };
@@ -260,7 +270,7 @@ fn sync_world_image(
     if size_matches {
         transform.scale = quad_scale(res);
         if let Some(mut mat) = materials.get_mut(material) {
-            mat.lens = lens::LensUniformData::new(aspect_of(res));
+            mat.lens = uniform;
         }
         return;
     }
@@ -271,7 +281,7 @@ fn sync_world_image(
         .insert(RenderTarget::Image(new.clone().into()));
     transform.scale = quad_scale(res);
     if let Some(mut mat) = materials.get_mut(material) {
-        mat.lens = lens::LensUniformData::new(aspect_of(res));
+        mat.lens = uniform;
         mat.world_image = new.clone();
     }
     images.remove(&old);
@@ -323,10 +333,11 @@ pub fn place_view_camera(
         pending.counts[1] - pending.taken[1],
     ];
     let degrees = [
-        counts[0] as f32 * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY,
-        -(counts[1] as f32) * camera::DEG_PER_COUNT * camera::DEFAULT_SENSITIVITY,
+        counts[0] as f32 * camera::DEG_PER_COUNT * settings.sensitivity,
+        -(counts[1] as f32) * camera::DEG_PER_COUNT * settings.sensitivity,
     ];
-    player.aim = step_aim(&player.aim, degrees, player.ads_t, dt, player_cfg);
+    let step = if player.armed { step_aim } else { step_look };
+    player.aim = step(&player.aim, degrees, player.ads_t, dt, player_cfg);
 
     let placement = camera::view_placement(
         &mut player,
