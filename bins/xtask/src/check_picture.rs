@@ -1,6 +1,6 @@
 //! `xtask check-picture` (SPEC.md 15.4, bug #50, bug #58): a picture of the
 //! running game must show something. The check fails when
-//! - more than 5 % of the pixels are empty: all three channels 16 or less,
+//! - more than 3 % of the pixels are empty: all three channels 16 or less,
 //!   so the clear colour `#0B0D0C` and the tone-mapped background `#030404`
 //!   both count as empty,
 //! - or fewer than 3 % of the pixels differ by more than 16 in one channel
@@ -10,7 +10,7 @@ use std::path::Path;
 
 /// A pixel is empty when every channel is 16 or less (bug #58).
 const EMPTY_CHANNEL_MAX: u32 = 16;
-const MAX_EMPTY_PERCENT: f64 = 5.0;
+const MAX_EMPTY_PERCENT: f64 = 3.0;
 const MIN_DIFFERENT_PERCENT: f64 = 3.0;
 const DIFFERENCE: u32 = 16;
 
