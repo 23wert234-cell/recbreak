@@ -95,7 +95,6 @@ pub fn use_door(
         return None;
     }
     // Horizontal angle between the view direction and the door centre.
-    // `to` is [x, z, y]: the horizontal components are to[0] and to[1].
     let view = yaw_dir(view_yaw_deg);
     let len = (to[0] * to[0] + to[2] * to[2]).sqrt();
     if len < 1e-6 {
@@ -141,21 +140,36 @@ pub struct Body {
 /// True when the leaf at `angle_deg` (around the hinge, swing sign
 /// `dir`) touches the capsule.
 pub fn leaf_hits_body(door: &DoorBin, dir: i8, angle_deg: f32, bodies: &[Body]) -> bool {
-    if !door.leaf {
-        return false;
-    }
     bodies
         .iter()
         .any(|b| capsule_hits_leaf(b, door, dir, angle_deg))
 }
 
-/// The leaf rectangle in the door plane frame, rotated by `angle_deg`
-/// around the hinge. Returns its axis-aligned bounds in world space,
-/// used for capsule and ray tests. The leaf spans `door.width` from
-/// the hinge along the wall and `LEAF_THICK_M` across the wall plane,
-/// centred on it (12.1 "Door leaf").
-pub fn leaf_bounds(door: &DoorBin, dir: i8, angle_deg: f32) -> ([f32; 3], [f32; 3]) {
-    let a = (dir as f32) * angle_deg.to_radians();
+/// The leaves of a door along the wall, from the hinge point: where each
+/// one is hinged and how far it reaches (12.1 "Door leaf"). A door of
+/// 2.0 m or more has two leaves, hinged at both ends.
+pub fn leaves(door: &DoorBin) -> Vec<(f32, f32)> {
+    let w = door.width;
+    if !door.leaf {
+        Vec::new()
+    } else if w >= 2.0 {
+        vec![(0.0, w / 2.0), (w, -w / 2.0)]
+    } else {
+        vec![(0.0, w)]
+    }
+}
+
+/// One leaf (`(start, span)` of [`leaves`]), rotated by `angle_deg` around
+/// its hinge. Returns its axis-aligned bounds in world space, used for
+/// capsule and ray tests. It is `LEAF_THICK_M` thick, centred on the wall
+/// plane (12.1 "Door leaf"). Both leaves of a door swing to the same side.
+pub fn leaf_bounds(
+    door: &DoorBin,
+    (start, span): (f32, f32),
+    dir: i8,
+    angle_deg: f32,
+) -> ([f32; 3], [f32; 3]) {
+    let a = (dir as f32) * angle_deg.to_radians() * span.signum();
     let (cos, sin) = (a.cos(), a.sin());
     let h = door.hinge;
     // Wall direction and its perpendicular in the horizontal plane.
@@ -163,9 +177,10 @@ pub fn leaf_bounds(door: &DoorBin, dir: i8, angle_deg: f32) -> ([f32; 3], [f32; 
         Axis::X => (0.0, 1.0),
         Axis::Z => (1.0, 0.0),
     };
+    let h = [h[0] + wx * start, h[1], h[2] + wz * start];
     let mut min = [f32::MAX; 3];
     let mut max = [f32::MIN; 3];
-    for s in [0.0, door.width] {
+    for s in [0.0, span] {
         for u in [-LEAF_THICK_M / 2.0, LEAF_THICK_M / 2.0] {
             // Rotate the wall direction by `a` around the vertical
             // hinge axis, add the thickness offset along the rotated
@@ -184,7 +199,12 @@ pub fn leaf_bounds(door: &DoorBin, dir: i8, angle_deg: f32) -> ([f32; 3], [f32; 
 }
 
 fn capsule_hits_leaf(b: &Body, door: &DoorBin, dir: i8, angle_deg: f32) -> bool {
-    let (min, max) = leaf_bounds(door, dir, angle_deg);
+    leaves(door)
+        .into_iter()
+        .any(|leaf| capsule_hits_box(b, leaf_bounds(door, leaf, dir, angle_deg)))
+}
+
+fn capsule_hits_box(b: &Body, (min, max): ([f32; 3], [f32; 3])) -> bool {
     let r = b.radius;
     let dx = if b.pos[0] < min[0] {
         min[0] - b.pos[0]
@@ -211,11 +231,11 @@ fn capsule_hits_leaf(b: &Body, door: &DoorBin, dir: i8, angle_deg: f32) -> bool 
 /// True when the segment a-b is free of the leaf at its current angle.
 /// Used for the ray test of 12.1 and by bullets and sight.
 pub fn leaf_blocks_ray(door: &DoorBin, dir: i8, angle_deg: f32, a: [f32; 3], b: [f32; 3]) -> bool {
-    if !door.leaf {
-        return false; // an opening without a leaf is always free
-    }
-    let (min, max) = leaf_bounds(door, dir, angle_deg);
-    segment_hits_aabb(a, b, min, max)
+    // An opening without a leaf is always free.
+    leaves(door).into_iter().any(|leaf| {
+        let (min, max) = leaf_bounds(door, leaf, dir, angle_deg);
+        segment_hits_aabb(a, b, min, max)
+    })
 }
 
 /// Slab test of the segment against the axis-aligned box.

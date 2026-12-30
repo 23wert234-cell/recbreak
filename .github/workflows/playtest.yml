@@ -1,0 +1,77 @@
+# SPEC.md 15.4 (bug #59): a ready-to-play download for testers. Development
+# profile, because the console exists only there.
+name: playtest
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/playtest.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: install system packages
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libwayland-dev mesa-vulkan-drivers xvfb libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+      - name: build and cook
+        run: |
+          cargo run -p xtask -- placeholders
+          for m in depot testbox tower ward range; do cargo run -p ufg-cook -- map --id $m || exit 1; done
+          cargo build -p ufg
+      - name: pack
+        run: |
+          mkdir -p dist/recbreak
+          strip -o dist/recbreak/ufg target/debug/ufg
+          cp -r cooked dist/recbreak/cooked
+          for m in depot testbox tower ward range; do
+            printf '#!/bin/sh\ncd "$(dirname "$0")" && exec ./ufg --sandbox %s "$@"\n' $m > dist/recbreak/start-$m.sh
+          done
+          chmod +x dist/recbreak/*.sh
+          tar -czf recbreak-linux.tar.gz -C dist recbreak
+      - name: start the packed game outside the repository
+        run: |
+          DIR=$(mktemp -d)
+          tar -xzf recbreak-linux.tar.gz -C "$DIR"
+          cd /
+          xvfb-run -a -s "-screen 0 1280x720x24" "$DIR/recbreak/start-depot.sh" --smoke-test 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recbreak-linux
+          path: recbreak-linux.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: build and cook
+        run: |
+          cargo run -p xtask -- placeholders
+          for m in depot testbox tower ward range; do cargo run -p ufg-cook -- map --id $m || exit 1; done
+          cargo build -p ufg
+      - name: pack
+        run: |
+          mkdir -p dist
+          cp target/debug/ufg.exe dist/ufg.exe
+          cp -r cooked dist/cooked
+          for m in depot testbox tower ward range; do
+            printf '@echo off\r\ncd /d "%%~dp0"\r\nufg.exe --sandbox %s %%*\r\npause\r\n' $m > dist/start-$m.bat
+          done
+          cat dist/start-depot.bat
+          (cd / && "$GITHUB_WORKSPACE/dist/ufg.exe" --help)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recbreak-windows
+          path: dist
+          if-no-files-found: error

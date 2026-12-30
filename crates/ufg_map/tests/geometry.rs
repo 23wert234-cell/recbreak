@@ -150,3 +150,72 @@ fn building_without_holes_blocks_the_stairs() {
         "{errors:?}"
     );
 }
+
+/// No wall, floor or ceiling has a gap: just behind every point of a room's
+/// six sides is a solid, except in door openings, openings and slab holes.
+/// Joining columns once lost all cells but the last one.
+#[test]
+fn rooms_are_closed() {
+    let mut gaps: Vec<String> = Vec::new();
+    for id in ["depot", "tower", "ward", "range", "testbox"] {
+        let layout = ufg_map::load(id).unwrap();
+        let g = build(&layout).unwrap();
+        let solid_at = |p: [f64; 3], own: Option<usize>| {
+            g.solids
+                .iter()
+                .filter(|s| own.is_none_or(|r| r == s.room as usize))
+                .any(|s| match &s.shape {
+                    ufg_map::mapbin::Shape::Box { min, max } => (0..3)
+                        .all(|i| p[i] as f32 > min[i] - 0.001 && (p[i] as f32) < max[i] + 0.001),
+                    _ => false,
+                })
+        };
+        for (ri, r) in layout.rooms.iter().enumerate() {
+            let range = [r.x, r.y, r.z];
+            for axis in 0..3 {
+                let (u, v) = [(2, 1), (0, 2), (0, 1)][axis];
+                for (plane, out) in [(range[axis][0], -1.0), (range[axis][1], 1.0)] {
+                    let mut a = range[u][0] + 0.15;
+                    while a < range[u][1] {
+                        let mut b = range[v][0] + 0.15;
+                        while b < range[v][1] {
+                            let mut p = [0.0; 3];
+                            (p[u], p[v]) = (a, b);
+                            // A wall is 0.1 m inside (shared) or 0.3 m outside.
+                            let closed = [-0.05, 0.05].iter().any(|d| {
+                                p[axis] = plane + out * d;
+                                // Walls must be the room's own: the neighbour
+                                // has only its own half.
+                                solid_at(p, (axis != 1).then_some(ri))
+                            });
+                            let hole = if axis == 1 {
+                                layout.holes.iter().any(|h| {
+                                    (h.below == r.id || h.room == r.id)
+                                        && p[0] > h.x[0]
+                                        && p[0] < h.x[1]
+                                        && p[2] > h.z[0]
+                                        && p[2] < h.z[1]
+                                })
+                            } else {
+                                layout.doors.iter().any(|d| {
+                                    let on = if d.axis == "x" { 0 } else { 2 };
+                                    on == axis
+                                        && (d.wall - plane).abs() < 0.001
+                                        && (a - d.at).abs() < d.width / 2.0
+                                        && b > d.y
+                                        && b < d.y + ufg_map::door_height(d.width)
+                                })
+                            };
+                            if !closed && !hole && gaps.len() < 12 {
+                                gaps.push(format!("{id} {} at {p:.2?}", r.id));
+                            }
+                            b += 0.3;
+                        }
+                        a += 0.3;
+                    }
+                }
+            }
+        }
+    }
+    assert!(gaps.is_empty(), "gaps:\n{}", gaps.join("\n"));
+}

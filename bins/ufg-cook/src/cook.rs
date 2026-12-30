@@ -40,7 +40,7 @@ impl Quality {
 }
 
 /// Bumped when a step's output changes for unchanged inputs (2.4).
-pub const COOK_VERSION: &str = "4";
+pub const COOK_VERSION: &str = "5";
 
 /// Incremental cache: step key -> blake3 hash of inputs, settings and
 /// `COOK_VERSION` (2.4). Stored in `cooked/.cache.ron`.

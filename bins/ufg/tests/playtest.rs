@@ -88,7 +88,11 @@ fn place(a: &mut App, x: f32, z: f32, yaw: f32) {
 }
 #[test]
 fn door_with_f() {
-    for (map, id, x, z) in [("depot", "d03", 4.0, 13.0), ("testbox", "b02", 30.5, 19.0)] {
+    for (map, id, x, z) in [
+        ("depot", "d03", 4.0, 13.0),
+        ("testbox", "b02", 30.5, 19.0),
+        ("ward", "w03", 22.0, 19.0),
+    ] {
         let mut a = app(map, 64);
         place(&mut a, x, z, 180.0);
         a.update();

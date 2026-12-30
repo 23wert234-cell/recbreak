@@ -35,15 +35,15 @@ fn only_the_clear_colour_fails() {
 
 #[test]
 fn tone_mapped_background_counts_as_empty() {
-    // Bug #58: the tone-mapped background #030404 is empty too. 10 % empty
+    // Bug #58: the tone-mapped background #030404 is empty too. 4 % empty
     // fails, 2 % passes.
     let dir = std::env::temp_dir().join("bug58-empty");
     std::fs::create_dir_all(&dir).unwrap();
-    let ten = dir.join("ten.png");
+    let four = dir.join("four.png");
     let mut pixels = flat([128, 128, 128], 10);
-    pixels[0].fill([3, 4, 4]);
-    write_png(&ten, &pixels);
-    let report = xtask::check_picture::check(&ten).unwrap_err();
+    pixels[0][..4].fill([3, 4, 4]);
+    write_png(&four, &pixels);
+    let report = xtask::check_picture::check(&four).unwrap_err();
     assert!(report.contains("empty"), "{report}");
     let two = dir.join("two.png");
     let mut pixels = flat([128, 128, 128], 10);
