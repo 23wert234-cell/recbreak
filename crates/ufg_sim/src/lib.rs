@@ -6,4 +6,5 @@ pub mod doors;
 pub mod inventory;
 pub mod movement;
 pub mod plugin;
+pub mod shot;
 pub mod weapon;
