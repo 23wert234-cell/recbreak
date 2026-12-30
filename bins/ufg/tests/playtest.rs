@@ -228,9 +228,13 @@ fn slow_fractional_mouse() {
             });
         a.update();
     }
+    // The last move waits for the next 64 Hz tick.
+    for _ in 0..4 {
+        a.update();
+    }
     let got = sum(&a) - base;
     assert!(
-        (got - 2.2 * DEFAULT_SENSITIVITY).abs() < 0.04,
+        (got - 2.2 * DEFAULT_SENSITIVITY).abs() < 0.01,
         "200 moves of 0.5 counts: {got} deg"
     );
 }
