@@ -48,8 +48,10 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --smoke-test 10
 The exit code of the game is not enough; the picture must show content:
 
 ```bash
-xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --sandbox depot --smoke-test 20 & P=$!; sleep 15; import -window root depot.png; wait $P'
-cargo run -p xtask -- check-picture depot.png
+for m in depot testbox tower ward range; do
+  xvfb-run -a -s "-screen 0 1280x720x24" bash -c "target/debug/ufg --sandbox $m --smoke-test 20 & P=\$!; sleep 15; import -window root $m.png; wait \$P"
+  cargo run -p xtask -- check-picture $m.png
+done
 ```
 
 To fix a bug: first write the test from the issue and see it fail, then fix the code, then see it pass. Say in the PR that you saw both.
