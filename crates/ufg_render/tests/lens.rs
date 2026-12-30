@@ -1,4 +1,4 @@
-//! REN-02 (SPEC.md 6.3): the lens projection table, the world → window → world
+//! REN-02 (SPEC.md 6.3): the field of view table, the world → window → world
 //! round trip below 0.5 px, and the zoom field of view.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -7,57 +7,47 @@ use ufg_render::lens::*;
 /// 16:9 window, as in the table of SPEC.md 6.3.
 const A_16_9: f64 = 16.0 / 9.0;
 
-/// The table of SPEC.md 6.3 at 16:9: (F, A, vertical FOV°, horizontal FOV°).
-const TABLE: [(f64, f64, f64, f64); 3] = [
-    (85.0, 0.4462, 57.29, 88.32),
-    (100.0, 0.5350, 72.63, 105.14),
-    (110.0, 0.5973, 84.63, 116.58),
-];
+const SPEC: &str = include_str!("../../../docs/spec/06-rendering.md");
 
+/// The row "Vertical field of view" of the 16:9 table, from the spec itself.
 #[test]
-fn lens_table_matches_spec() {
-    for (f, a, vfov, hfov) in TABLE {
-        let a_const = lens_a(f, A_16_9);
-        let v = source_vertical_fov(A_16_9, a_const).to_degrees();
-        let h = source_horizontal_fov(A_16_9, a_const).to_degrees();
-        // Compare at the table's precision (A to 4 dp, FOV to 2 dp).
-        let ra = (a_const * 1.0e4).round() / 1.0e4;
-        let rv = (v * 1.0e2).round() / 1.0e2;
-        let rh = (h * 1.0e2).round() / 1.0e2;
-        assert!((ra - a).abs() < 1.0e-4, "F={f}: A {ra} != {a}");
-        assert!((rv - vfov).abs() < 1.0e-2, "F={f}: vfov {rv} != {vfov}");
-        assert!((rh - hfov).abs() < 1.0e-2, "F={f}: hfov {rh} != {hfov}");
+fn field_of_view_table_matches_spec() {
+    let row = SPEC
+        .lines()
+        .skip_while(|l| !l.starts_with("| Values at 16:9 |"))
+        .find(|l| l.starts_with("| Vertical field of view"))
+        .unwrap();
+    let values: Vec<f64> = row
+        .split('|')
+        .skip(2)
+        .filter_map(|c| c.trim().trim_end_matches('°').parse().ok())
+        .collect();
+    assert_eq!(values.len(), 3, "{row}");
+    for (f, want) in [80.0, 106.0, 120.0].into_iter().zip(values) {
+        let v = vertical_fov(f, A_16_9).to_degrees();
+        assert!((v - want).abs() < 0.006, "F={f}: {v} != {want}");
     }
 }
 
 #[test]
 fn round_trip_world_window_world_below_half_pixel() {
-    // World image (source) at 1280×720; the window at the same size.
-    let (w, h) = (1280.0, 720.0);
-    let near = 1.0e-4;
-    // Source uv points spanning the image, including the centre and edges.
-    let points = [
-        [0.5, 0.5],
-        [0.0, 0.0],
-        [1.0, 1.0],
-        [0.25, 0.75],
-        [0.9, 0.1],
-        [0.5 + near, 0.5],
-    ];
-    for f in [85.0, 100.0, 110.0] {
-        let a_const = lens_a(f, A_16_9);
-        for src in points {
-            let win = source_uv_to_window_uv(src, A_16_9, a_const, near);
-            let back = window_uv_to_source_uv(win, A_16_9, a_const);
-            // Error in source pixels (the world image resolution).
-            let err_x = (back[0] - src[0]).abs() * w;
-            let err_y = (back[1] - src[1]).abs() * h;
+    for f in [80.0, 106.0, 120.0] {
+        for uv in [[0.5, 0.5], [0.0, 0.0], [1.0, 1.0], [0.25, 0.75], [0.9, 0.1]] {
+            let p = window_uv_to_camera(uv, f, A_16_9);
+            let far = [p[0] * 7.0, p[1] * 7.0, p[2] * 7.0];
+            let back = camera_to_window_uv(far, f, A_16_9).unwrap();
             assert!(
-                err_x < 0.5 && err_y < 0.5,
-                "F={f} src={src:?} → win={win:?} → back={back:?}: \
-                 error ({err_x:.3}, {err_y:.3}) px >= 0.5"
+                (back[0] - uv[0]).abs() * 1280.0 < 0.5,
+                "F={f} {uv:?} {back:?}"
+            );
+            assert!(
+                (back[1] - uv[1]).abs() * 720.0 < 0.5,
+                "F={f} {uv:?} {back:?}"
             );
         }
+        assert_eq!(camera_to_window_uv([0.0, 0.0, 1.0], f, A_16_9), None);
+        // A point above the middle is in the upper half of the window.
+        assert!(camera_to_window_uv([0.0, 0.2, -1.0], f, A_16_9).unwrap()[1] < 0.5);
     }
 }
 
@@ -90,31 +80,4 @@ fn scope_zoom_ramps_between_start_and_one() {
             .to_degrees();
     assert!((f1 - expected).abs() < 1.0e-9, "F' {f1} != {expected}");
     assert!(f1 < f0, "scope zoom did not narrow the FOV");
-}
-
-#[test]
-fn projection_is_stereographic_not_linear() {
-    // A rectilinear (linear) projection would map window uv proportionally to
-    // source uv. The stereographic projection bends it: a point at 0.75 of the
-    // window does not land at 0.75 of the source.
-    let a_const = lens_a(100.0, A_16_9);
-    let mid = window_uv_to_source_uv([0.75, 0.5], A_16_9, a_const);
-    assert!(
-        (mid[0] - 0.75).abs() > 1.0e-3,
-        "window 0.75 mapped to source {} which should differ from 0.75",
-        mid[0]
-    );
-    // The window corner maps to the source corner: the source image is sized to
-    // exactly cover the window's field of view.
-    let corner = window_uv_to_source_uv([1.0, 1.0], A_16_9, a_const);
-    assert!(
-        (corner[0] - 1.0).abs() < 1.0e-6 && (corner[1] - 1.0).abs() < 1.0e-6,
-        "corner {corner:?} != (1, 1)"
-    );
-    // The centre maps to the centre.
-    let centre = window_uv_to_source_uv([0.5, 0.5], A_16_9, a_const);
-    assert!(
-        (centre[0] - 0.5).abs() < 1.0e-9 && (centre[1] - 0.5).abs() < 1.0e-9,
-        "centre {centre:?} != centre"
-    );
 }

@@ -184,7 +184,7 @@ fn run_command(world: &mut World, command: &ConsoleCommand) -> String {
         "timescale" => timescale_command(world, command),
         "show_rooms" => show_rooms_command(world),
         "noclip" => noclip_command(world),
-        "fov" => view_setting(world, command, 85.0..=110.0, |s| &mut s.fov_deg),
+        "fov" => view_setting(world, command, 80.0..=120.0, |s| &mut s.fov_deg),
         "sensitivity" => view_setting(world, command, 0.05..=10.0, |s| &mut s.sensitivity),
         // 13.7: a command exists from its task row, else it answers this.
         _ => "not available yet".to_owned(),

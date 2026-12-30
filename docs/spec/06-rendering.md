@@ -4,7 +4,7 @@ Crate: `ufg_render`. Data: `quality.ron`, `lens.ron`, `materials.ron`. Tasks: `R
 
 ## 6.1 Structure of a frame
 
-Two cameras. The world is rendered at internal resolution with a normal projection into an image; the lens pass bends that image onto the window and adds the camera effects; the UI is drawn on top at window resolution.
+Two cameras. The world is rendered at internal resolution with a normal projection into an image; the lens pass scales that image to the window and adds the camera effects; the UI is drawn on top at window resolution.
 
 | Order | Camera | Pass | Levels |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Two cameras. The world is rendered at internal resolution with a normal projecti
 | Ambient occlusion | off | off | off | medium | high |
 | Bloom | off | on, 4 mips | on, 6 mips | on, 7 mips | on, 7 mips |
 | Motion blur | off | off | off | on | on |
-| Lens effects | distortion, vignette, grain | + colour fringe | + sharpening, chroma blocks | all | all |
+| Lens effects | vignette, grain | + colour fringe | + sharpening, chroma blocks | all | all |
 | Particle count factor | 0.35 | 0.60 | 1.00 | 1.00 | 1.50 |
 | Bullet holes | 64 | 128 | 256 | 512 | 512 |
 | Ragdolls at once | 2 | 4 | 8 | 12 | 16 |
@@ -90,51 +90,42 @@ Render scale, effects, shadows, lights and lens values change immediately. Textu
 
 ## 6.3 Lens pass
 
-One fragment shader, `lens.wesl`. Projection: rectilinear source to stereographic output.
+One fragment shader, `lens.wesl`. The picture is flat like in other shooters: straight lines stay straight. There is no lens distortion; a play test decided this against a bent body camera picture.
 
 | Symbol | Definition |
 |---|---|
 | `a` | Window aspect ratio |
-| `F` | Horizontal field of view on screen. Setting 85° to 110°, default 100° |
-| `A` | `tan(F/4) · sqrt(a² + 1) / a` |
-| `T` | `2A / (1 − A²)` |
-| Source half extents | `X = T · a / sqrt(a² + 1)`, `Y = T / sqrt(a² + 1)` |
-| Vertical field of view of `WorldCamera` | `2 · atan(Y)`, aspect `a`. Set every frame from the same values as the lens uniform; Bevy's default of 45° makes the picture 1.8 times too big |
+| `F` | Horizontal field of view on screen. Setting 80° to 120°, default 106° |
+| Vertical field of view of `WorldCamera` | `2 · atan(tan(F/2) / a)`. Set every frame; Bevy's default of 45° makes the picture 1.8 times too big |
 
-Per pixel, with `uv` in 0..1:
+Per pixel, with `uv` in 0..1: sample the world image at `uv` with bilinear filtering, clamped to the edge.
 
-1. `p = (uv·2 − 1) · (a, 1) / sqrt(a² + 1)`, `r² = dot(p, p)`
-2. `s(A') = p · 2A' / (1 − A'²·r²)`; source `uv' = 0.5 + 0.5 · s / (X, Y)`
-3. Sample the world image with bilinear filtering, clamped to the edge.
-
-| Values at 16:9 | F = 85° | F = 100° | F = 110° |
+| Values at 16:9 | F = 80° | F = 106° | F = 120° |
 |---|---|---|---|
-| `A` | 0.4462 | 0.5350 | 0.5973 |
-| Vertical field of view of the source | 57.29° | 72.63° | 84.63° |
-| Horizontal field of view of the source | 88.32° | 105.14° | 116.58° |
+| Vertical field of view of `WorldCamera` | 50.53° | 73.48° | 88.51° |
 
 Effects, applied in this order. `flags` in the uniform switches each one.
 
 | Effect | Formula |
 |---|---|
-| Colour fringe | Red sampled with `A' = A·(1 − 0.004)`, green with `A`, blue with `A·(1 + 0.004)`; `uv'` clamped |
+| Colour fringe | Red sampled at `0.5 + (uv − 0.5)·(1 − 0.004)`, green at `uv`, blue at `0.5 + (uv − 0.5)·(1 + 0.004)`; clamped |
 | Sharpening | 4 neighbours at 1.25 source pixels: `c += 0.35 · (c − mean)`, limited to ±0.08 |
 | Chroma blocks | Cb and Cr (BT.709) are taken from the centre of each 4×4 output pixel block |
 | Grain | `c += g · 0.045 · (1 − 0.7·luma)`; `g` in −1..1 from a 128×128 blue-noise texture, offset by a new random vector 30 times per second, one texel per output pixel |
 | Dark crush | `c = max(c − 0.012, 0) / 0.988` |
-| Vignette | `c ·= 1 − 0.55 · smoothstep(0.55, 1.05, r)` |
+| Vignette | `c ·= 1 − 0.55 · smoothstep(0.55, 1.05, r)`, `r = length((uv·2 − 1) · (a, 1)) / sqrt(a² + 1)` |
 | Damage edge, low-health desaturation, flash white, fade | Uniform values set by gameplay (5.7, 5.8) |
 
-The setting `lens_strength` (0 to 1, default 1) scales fringe, sharpening, chroma blocks, grain, crush and vignette. Distortion is always on.
+The setting `lens_strength` (0 to 1, default 1) scales fringe, sharpening, chroma blocks, grain, crush and vignette.
 
 | Zoom | Field of view used for `F` |
 |---|---|
 | Iron and dot | `F' = 2·atan(tan(F/2) / lerp(1, 1.25, ads_t))` |
 | Scope | Same with 4.0 or 6.0, applied from `ads_t = 0.8` to 1.0; a scope mask texture is drawn in the lens pass from `ads_t = 0.9`. No second scene render. |
 
-Projection from a world position to the window, used by on-screen markers: transform with the `WorldCamera` matrix to source coordinates `s`, then `q = |s|`, `r = (sqrt(1 + q²) − 1) / (q · A)`, `p = s / q · r`. For `q < 0.0001`: `p = s / (2A)`. Points behind the camera are not drawn.
+Projection from a world position to the window, used by on-screen markers: transform into the space of `WorldCamera` (right, up, back) to `(x, y, z)`; `t = tan(F/2)`; `uv = (0.5 + 0.5·x/(−z·t), 0.5 − 0.5·y·a/(−z·t))`. Points with `z >= 0` are behind the camera and are not drawn.
 
-REN-01 shows the world image unchanged in `LensCamera`; REN-02 adds the projection; REN-11 adds the effects.
+REN-01 shows the world image in `LensCamera`; REN-02 adds the field of view and the marker projection; REN-11 adds the effects.
 
 ## 6.4 Sensor
 

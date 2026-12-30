@@ -1,8 +1,8 @@
 // SPEC.md 06 — Lens pass constants (6.3).
 (
-    default_fov_deg: 100.0,
-    fov_min_deg: 85.0,
-    fov_max_deg: 110.0,
+    default_fov_deg: 106.0,
+    fov_min_deg: 80.0,
+    fov_max_deg: 120.0,
     colour_fringe_offset: 0.004,
     sharpening: (neighbour_pixels: 1.25, amount: 0.35, limit: 0.08),
     chroma_blocks: 4,
