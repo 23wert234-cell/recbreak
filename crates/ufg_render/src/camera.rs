@@ -21,7 +21,7 @@ use ufg_sim::movement::MotorState;
 /// Mouse counts to degrees (SPEC.md 13.4): `0.022 × sensitivity`.
 pub const DEG_PER_COUNT: f32 = 0.022;
 /// The default mouse sensitivity (SPEC.md 13.4).
-pub const DEFAULT_SENSITIVITY: f32 = 3.0;
+pub const DEFAULT_SENSITIVITY: f32 = 5.0;
 
 /// The settings of 13.4 that the view uses. UI-03 saves them; until then
 /// the console commands `fov` and `sensitivity` change them.

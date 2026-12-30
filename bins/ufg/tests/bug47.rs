@@ -176,8 +176,8 @@ fn same_mouse_counts_give_same_view_at_any_fps() {
         max - min
     );
     assert!(
-        (max - 66.0).abs() <= 0.05,
-        "total aim {max:.3}°, want 66.0° (1000 × 0.022° × sensitivity 3.0)"
+        (max - 110.0).abs() <= 0.05,
+        "total aim {max:.3}°, want 110.0° (1000 × 0.022° × sensitivity 5.0)"
     );
 }
 
