@@ -257,7 +257,9 @@ pub fn install_sandbox_in(
     // collected per tick, sent per tick, right after the collection.
     app.add_systems(
         FixedPreUpdate,
-        send_input.after(crate::input::collect_input),
+        send_input
+            .after(crate::input::collect_input)
+            .after(crate::input::neutral_input),
     );
 
     // The camera follows the simulation (1.14), after the render plugin has
@@ -318,29 +320,9 @@ fn sync_doors(sim: Res<MatchSim>, mut visibility: ResMut<MapVisibility>) {
     visibility.closed_doors = closed_doors_of(&sim);
 }
 
-/// Bug #48 (1.13): despawn the old world root and every entity under it.
-/// `World` has no recursive despawn; the scan is over the whole world, which
-/// is a map worth of entities.
+/// Remove the old map; children go with their parent.
 pub(crate) fn despawn_world(world: &mut World, root: Entity) {
-    let mut doomed = vec![root];
-    let mut index = 0;
-    while index < doomed.len() {
-        let parent = doomed[index];
-        index += 1;
-        for entity in world.iter_entities() {
-            let id = entity.id();
-            if !doomed.contains(&id)
-                && world
-                    .get::<ChildOf>(id)
-                    .is_some_and(|child| child.parent() == parent)
-            {
-                doomed.push(id);
-            }
-        }
-    }
-    for entity in doomed {
-        world.despawn(entity);
-    }
+    world.despawn(root);
 }
 
 /// Spawn the greybox world once `rooms.glb` is ready (1.14).
@@ -382,7 +364,20 @@ fn placeholder_texture(
 ) -> Option<Handle<Image>> {
     let path = dir.0.join("tex").join(format!("{id}_bc.png"));
     if path.is_file() {
-        Some(asset_server.load::<Image>(format!("tex/{id}_bc.png")))
+        Some(
+            asset_server
+                .load_builder()
+                .with_settings(|s: &mut bevy::image::ImageLoaderSettings| {
+                    s.sampler = bevy::image::ImageSampler::Descriptor(
+                        bevy::image::ImageSamplerDescriptor {
+                            address_mode_u: bevy::image::ImageAddressMode::Repeat,
+                            address_mode_v: bevy::image::ImageAddressMode::Repeat,
+                            ..bevy::image::ImageSamplerDescriptor::linear()
+                        },
+                    );
+                })
+                .load::<Image>(format!("tex/{id}_bc.png")),
+        )
     } else {
         None
     }
@@ -464,6 +459,11 @@ fn dress_hierarchy(
         if name == "shadow_proxy" {
             // Bug #48 (6.7): the proxy is not drawn, it casts.
             commands.entity(entity).insert(shadow_proxy_layers());
+            for (child, parent) in children.iter() {
+                if parent.parent() == entity {
+                    commands.entity(child).insert(shadow_proxy_layers());
+                }
+            }
             commands.entity(entity).insert(Dressed);
             continue;
         }

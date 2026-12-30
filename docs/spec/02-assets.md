@@ -118,7 +118,7 @@ All types live in `ufg_map::mapbin`. Indexes follow section 1.12.
 
 ```rust
 pub struct MapBin {
-    pub version: u32,                 // 2. Increases with every change to these types
+    pub version: u32,                 // 3. Increases with every change to these types
     pub id: String,
     pub data_hash: [u8; 32],          // DATA_HASH at cook time. Loading fails if it differs
     pub rooms: Vec<RoomBin>,
@@ -135,7 +135,7 @@ pub struct MapBin {
 pub struct RoomBin { pub id: String, pub min: [f32; 3], pub max: [f32; 3], pub floor: u8, pub wall: u8, pub tags: Vec<String>, pub reverb: u8 }
 pub struct Portal { pub a: u8, pub b: u8, pub kind: PortalKind, pub min: [f32; 3], pub max: [f32; 3] } // a flat rectangle: min = max on one axis
 pub enum PortalKind { Open, Leaf { door: u8 }, Stair }
-pub struct DoorBin { pub id: String, pub portal: u8, pub leaf: bool, pub axis: Axis, pub hinge: [f32; 3], pub width: f32, pub height: f32, pub price: u16 }
+pub struct DoorBin { pub id: String, pub portal: u8, pub leaf: bool, pub axis: Axis, pub hinge: [f32; 3], pub width: f32, pub height: f32, pub price: u16 } // hinge: (x, y, z) of the lower end of the opening, at floor height
 pub enum Axis { X, Z }                // axis of the wall plane, as in chapter 12
 pub struct Solid { pub shape: Shape, pub surface: u8, pub layer: Layer, pub part: Part, pub room: u8 }
 pub enum Shape {

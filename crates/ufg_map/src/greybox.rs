@@ -227,31 +227,31 @@ fn leaf_box(
         Axis::X => {
             let hinge = door.hinge;
             let translation = if leaf == 0 {
-                [hinge[0], hinge[2], hinge[1]]
+                [hinge[0], hinge[1], hinge[2]]
             } else {
-                [hinge[0], hinge[2], hinge[1] + door.width]
+                [hinge[0], hinge[1], hinge[2] + door.width]
             };
             let z0 = if leaf == 0 { 0.0 } else { -half };
             let z1 = if leaf == 0 { half } else { 0.0 };
             (
                 translation,
-                [hinge[0] - t, hinge[2], hinge[1] + z0],
-                [hinge[0] + t, hinge[2] + door.height, hinge[1] + z1],
+                [hinge[0] - t, hinge[1], hinge[2] + z0],
+                [hinge[0] + t, hinge[1] + door.height, hinge[2] + z1],
             )
         }
         Axis::Z => {
             let hinge = door.hinge;
             let translation = if leaf == 0 {
-                [hinge[0], hinge[2], hinge[1]]
+                [hinge[0], hinge[1], hinge[2]]
             } else {
-                [hinge[0] + door.width, hinge[2], hinge[1]]
+                [hinge[0] + door.width, hinge[1], hinge[2]]
             };
             let x0 = if leaf == 0 { 0.0 } else { -half };
             let x1 = if leaf == 0 { half } else { 0.0 };
             (
                 translation,
-                [hinge[0] + x0, hinge[2], hinge[1] - t],
-                [hinge[0] + x1, hinge[2] + door.height, hinge[1] + t],
+                [hinge[0] + x0, hinge[1], hinge[2] - t],
+                [hinge[0] + x1, hinge[1] + door.height, hinge[2] + t],
             )
         }
     }

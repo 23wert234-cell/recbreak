@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use ufg_core::data::Layout;
 
 /// File format version (SPEC.md 2.4).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// zstd compression level for map.bin (SPEC.md 2.4).
 const ZSTD_LEVEL: i32 = 19;
@@ -114,6 +114,7 @@ pub struct DoorBin {
     pub portal: u8,
     pub leaf: bool,
     pub axis: Axis,
+    /// (x, y, z): lower end of the opening, at floor height.
     pub hinge: [f32; 3],
     pub width: f32,
     pub height: f32,

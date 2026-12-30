@@ -16,7 +16,7 @@ fn sum_of_ticks_equals_the_raw_mouse_count() {
     let mut sent = Vec::new();
     for tick in counts {
         let raw = RawInput {
-            mouse_counts: [tick, 0],
+            mouse_counts: [tick as f32, 0.0],
             ..RawInput::default()
         };
         sent.push(collector.collect(&raw, 1.0).look_dx);
@@ -32,7 +32,7 @@ fn sum_of_ticks_equals_the_raw_mouse_count() {
     let mut total = 0;
     for _ in 0..2 {
         let raw = RawInput {
-            mouse_counts: [-1, 0],
+            mouse_counts: [-1.0, 0.0],
             ..RawInput::default()
         };
         total += i32::from(collector.collect(&raw, 1.0).look_dx);
@@ -44,7 +44,7 @@ fn sum_of_ticks_equals_the_raw_mouse_count() {
     let mut total = 0;
     for tick in [3, -7, 5] {
         let raw = RawInput {
-            mouse_counts: [tick, 0],
+            mouse_counts: [tick as f32, 0.0],
             ..RawInput::default()
         };
         total += i32::from(collector.collect(&raw, 1.0).look_dx);

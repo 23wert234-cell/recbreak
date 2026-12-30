@@ -166,7 +166,7 @@ REN-01 shows the world image unchanged in `LensCamera`; REN-02 adds the projecti
 
 | Temporary light | Value |
 |---|---|
-| `GlobalAmbientLight` | White, brightness 300 |
+| `GlobalAmbientLight` | White, brightness 1000 |
 | One `DirectionalLight` | White, illuminance 1500, no shadows, shining from azimuth 210° and elevation 60° |
 | Camera exposure | Bevy default (`Exposure::default()`), no auto exposure |
 | Tone mapping | `AgX` |

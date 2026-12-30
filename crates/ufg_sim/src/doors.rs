@@ -97,11 +97,11 @@ pub fn use_door(
     // Horizontal angle between the view direction and the door centre.
     // `to` is [x, z, y]: the horizontal components are to[0] and to[1].
     let view = yaw_dir(view_yaw_deg);
-    let len = (to[0] * to[0] + to[1] * to[1]).sqrt();
+    let len = (to[0] * to[0] + to[2] * to[2]).sqrt();
     if len < 1e-6 {
         return None;
     }
-    let dot = (view[0] * to[0] + view[1] * to[1]) / len;
+    let dot = (view[0] * to[0] + view[1] * to[2]) / len;
     if dot < USE_CONE_DEG.to_radians().cos() {
         return None;
     }
@@ -172,14 +172,14 @@ pub fn leaf_bounds(door: &DoorBin, dir: i8, angle_deg: f32) -> ([f32; 3], [f32; 
             // perpendicular.
             let dx = s * (wx * cos - wz * sin) + u * (-wz * cos - wx * sin);
             let dz = s * (wx * sin + wz * cos) + u * (wx * cos - wz * sin);
-            for (axis, value) in [(0, h[0] + dx), (1, h[1] + dz)] {
+            for (axis, value) in [(0, h[0] + dx), (2, h[2] + dz)] {
                 min[axis] = min[axis].min(value);
                 max[axis] = max[axis].max(value);
             }
         }
     }
-    min[2] = h[2];
-    max[2] = h[2] + door.height;
+    min[1] = h[1];
+    max[1] = h[1] + door.height;
     (min, max)
 }
 
@@ -193,19 +193,19 @@ fn capsule_hits_leaf(b: &Body, door: &DoorBin, dir: i8, angle_deg: f32) -> bool 
     } else {
         0.0
     };
-    let dz = if b.pos[1] < min[1] {
-        min[1] - b.pos[1]
-    } else if b.pos[1] > max[1] {
-        b.pos[1] - max[1]
+    let dz = if b.pos[2] < min[2] {
+        min[2] - b.pos[2]
+    } else if b.pos[2] > max[2] {
+        b.pos[2] - max[2]
     } else {
         0.0
     };
     if dx * dx + dz * dz > r * r {
         return false;
     }
-    let y0 = b.pos[2];
-    let y1 = b.pos[2] + b.height;
-    y0 < max[2] && min[2] < y1
+    let y0 = b.pos[1];
+    let y1 = b.pos[1] + b.height;
+    y0 < max[1] && min[1] < y1
 }
 
 /// True when the segment a-b is free of the leaf at its current angle.
@@ -248,13 +248,13 @@ pub fn door_centre(door: &DoorBin) -> [f32; 3] {
     match door.axis {
         Axis::X => [
             door.hinge[0],
-            door.hinge[1] + door.width / 2.0,
-            door.hinge[2] + door.height / 2.0,
+            door.hinge[1] + door.height / 2.0,
+            door.hinge[2] + door.width / 2.0,
         ],
         Axis::Z => [
             door.hinge[0] + door.width / 2.0,
-            door.hinge[1],
-            door.hinge[2] + door.height / 2.0,
+            door.hinge[1] + door.height / 2.0,
+            door.hinge[2],
         ],
     }
 }
@@ -271,11 +271,11 @@ pub fn yaw_dir(yaw_deg: f32) -> [f32; 2] {
 pub fn side_of(door: &DoorBin, point: [f32; 3]) -> f32 {
     let wall = match door.axis {
         Axis::X => door.hinge[0],
-        Axis::Z => door.hinge[1],
+        Axis::Z => door.hinge[2],
     };
     let coord = match door.axis {
         Axis::X => point[0],
-        Axis::Z => point[1],
+        Axis::Z => point[2],
     };
     if (coord - wall).abs() < 1e-6 {
         0.0

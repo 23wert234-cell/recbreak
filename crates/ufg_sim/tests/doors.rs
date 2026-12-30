@@ -46,7 +46,7 @@ fn leaf_opens_away_from_the_user_in_29_ticks() {
     assert!(b02.leaf);
     assert_eq!(b02.axis, Axis::Z);
     // The user stands north of the wall (z < 20) and looks south.
-    let cam = [30.5, 19.0, 1.6];
+    let cam = [30.5, 1.6, 19.0];
     let yaw = 180.0; // south (+Z), 1.12 convention
     let side = ufg_sim::doors::side_of(&b02, cam);
     assert_eq!(side, -1.0);
@@ -73,7 +73,7 @@ fn leaf_opens_away_from_the_user_in_29_ticks() {
     // The leaf swung to the +Z side, away from the user at -Z.
     let (min, max) = leaf_bounds(&b02, state.dir, sim.angle_deg());
     assert!(
-        max[1] > b02.hinge[1] + 0.5,
+        max[2] > b02.hinge[2] + 0.5,
         "leaf must swing away from the user"
     );
     assert!(
@@ -95,16 +95,16 @@ fn both_testbox_doors_behave_as_specified() {
 
     // b01: the opening is free from the start, no leaf ever blocks it.
     assert!(
-        !leaf_blocks_ray(&b01, 0, 0.0, [27.5, 18.0, 1.0], [27.5, 22.0, 1.0]),
+        !leaf_blocks_ray(&b01, 0, 0.0, [27.5, 1.0, 18.0], [27.5, 1.0, 22.0]),
         "the open door b01 is free"
     );
     // b02 closed: the leaf covers the whole opening and blocks the ray.
     assert!(
-        leaf_blocks_ray(&b02, 1, 0.0, [30.5, 18.0, 1.0], [30.5, 22.0, 1.0]),
+        leaf_blocks_ray(&b02, 1, 0.0, [30.5, 1.0, 18.0], [30.5, 1.0, 22.0]),
         "the closed leaf covers the opening"
     );
     let mut sim = DoorSim::new();
-    let cam = [30.5, 19.0, 1.6];
+    let cam = [30.5, 1.6, 19.0];
     use_door(
         &mut sim,
         cam,
@@ -120,8 +120,8 @@ fn both_testbox_doors_behave_as_specified() {
             &b02,
             sim.state.dir,
             sim.angle_deg(),
-            [30.5, 18.0, 1.0],
-            [30.5, 22.0, 1.0]
+            [30.5, 1.0, 18.0],
+            [30.5, 1.0, 22.0]
         ),
         "the opened leaf leaves the ray free"
     );
@@ -132,7 +132,7 @@ fn both_testbox_doors_behave_as_specified() {
 #[test]
 fn a_body_in_the_way_keeps_the_leaf_open() {
     let (_, b02) = testbox();
-    let cam = [30.5, 19.0, 1.6];
+    let cam = [30.5, 1.6, 19.0];
     let side = ufg_sim::doors::side_of(&b02, cam);
 
     let mut sim = DoorSim::new();
@@ -144,7 +144,7 @@ fn a_body_in_the_way_keeps_the_leaf_open() {
 
     // A Body stands in the closing path of the leaf.
     let body = Body {
-        pos: [30.5, 20.15, 0.0],
+        pos: [30.5, 0.0, 20.15],
         radius: 0.35,
         height: 1.8,
     };
@@ -165,8 +165,8 @@ fn a_body_in_the_way_keeps_the_leaf_open() {
 #[test]
 fn ray_through_the_opening_is_free_after_29_ticks() {
     let (_, b02) = testbox();
-    let cam = [30.5, 19.0, 1.6];
-    let ray = ([30.5, 17.0, 1.0], [30.5, 23.0, 1.0]);
+    let cam = [30.5, 1.6, 19.0];
+    let ray = ([30.5, 1.0, 17.0], [30.5, 1.0, 23.0]);
 
     let mut sim = DoorSim::new();
     let side = ufg_sim::doors::side_of(&b02, cam);
@@ -184,13 +184,11 @@ fn ray_through_the_opening_is_free_after_29_ticks() {
     );
 
     // The wall itself carries the ray only through the opening: the
-    // doorwall boxes of testbox block a ray beside the door. Solid
-    // bounds are world [x, y, z]; convert the door-space ray.
-    let xyz = |p: [f32; 3]| [p[0], p[2], p[1]];
+    // doorwall boxes of testbox block a ray beside the door.
     let layout = ufg_map::load("testbox").expect("load testbox");
     let geom = ufg_map::geometry::build(&layout).expect("build testbox");
     let blocked = |ray: ([f32; 3], [f32; 3])| -> bool {
-        let (a, b) = (xyz(ray.0), xyz(ray.1));
+        let (a, b) = ray;
         geom.solids.iter().any(|s| {
             if let ufg_map::mapbin::Shape::Box { min, max } = &s.shape {
                 segment_hits_aabb(a, b, *min, *max)
@@ -205,7 +203,7 @@ fn ray_through_the_opening_is_free_after_29_ticks() {
     );
     // A ray one metre east still hits the doorwall.
     assert!(
-        blocked(([31.5, 17.0, 1.0], [31.5, 23.0, 1.0])),
+        blocked(([31.5, 1.0, 17.0], [31.5, 1.0, 23.0])),
         "the wall beside the door must block"
     );
 }
@@ -215,12 +213,12 @@ fn ray_through_the_opening_is_free_after_29_ticks() {
 #[test]
 fn use_limits() {
     let (_, b02) = testbox();
-    let cam = [30.5, 19.0, 1.6];
+    let cam = [30.5, 1.6, 19.0];
     let side = ufg_sim::doors::side_of(&b02, cam);
 
     // Too far: 3 m north.
     let mut far = DoorSim::new();
-    assert!(use_door(&mut far, [30.5, 17.0, 1.6], 180.0, &b02, side).is_none());
+    assert!(use_door(&mut far, [30.5, 1.6, 17.0], 180.0, &b02, side).is_none());
 
     // Out of the cone: look east (90 degrees) from beside the door.
     let mut cone = DoorSim::new();

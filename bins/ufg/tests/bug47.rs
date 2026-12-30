@@ -123,10 +123,9 @@ fn hold_w_walks_2_6_metres_per_second() {
 /// the same view at 30, 64, 144 and 240 fps (±0.01°).
 #[test]
 fn same_mouse_counts_give_same_view_at_any_fps() {
-    fn view_after_counts(fps: u32) -> f32 {
-        let mut app = build_headless_app();
-        app.add_plugins(InputPlugin);
-        install_shell(&mut app);
+    let dir = cook_testbox();
+    fn view_after_counts(dir: &std::path::Path, fps: u32) -> f32 {
+        let mut app = headless_app();
         app.init_resource::<ViewPlayer>();
         app.init_resource::<CameraMotion>();
         app.init_resource::<CameraSettings>();
@@ -147,6 +146,9 @@ fn same_mouse_counts_give_same_view_at_any_fps() {
         app.world_mut()
             .spawn((WorldCamera, Transform::default(), Projection::default()));
         app.add_systems(bevy::prelude::Update, place_view_camera);
+        ufg::sandbox::install_sandbox_in(&mut app, "testbox", dir).expect("install sandbox");
+        app.update();
+        app.world_mut().resource_mut::<MatchSim>().aim = AimState::default();
 
         // 1000 counts spread over one second of frames.
         let base = 1000 / fps;
@@ -165,7 +167,7 @@ fn same_mouse_counts_give_same_view_at_any_fps() {
         aim.view_yaw_deg + aim.off_yaw_deg
     }
 
-    let views = [30u32, 64, 144, 240].map(view_after_counts);
+    let views = [30u32, 64, 144, 240].map(|fps| view_after_counts(&dir, fps));
     let min = views.iter().copied().fold(f32::INFINITY, f32::min);
     let max = views.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     assert!(
@@ -281,10 +283,10 @@ fn first_tick_takes_the_whole_frame_sum() {
     app.update();
 
     let pending = app.world().resource::<MousePending>();
-    assert_eq!(pending.counts, [100, 0], "frame sum not accumulated");
+    assert_eq!(pending.counts, [100.0, 0.0], "frame sum not accumulated");
     assert_eq!(
         pending.taken,
-        [100, 0],
+        [100.0, 0.0],
         "the frame sum was not taken exactly once"
     );
     // The last tick of the frame saw zero counts: its look input is zero.
