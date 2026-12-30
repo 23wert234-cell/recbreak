@@ -27,6 +27,9 @@ const EPS: f32 = 0.001;
 /// touches the ceiling sits this far below the ceiling height.
 const ABOVE_CEILING_OFFSET_M: f32 = 0.002;
 
+/// Solids with their index in `Geometry::solids`.
+type SolidList<'a> = Vec<(usize, &'a Solid)>;
+
 /// Accumulates the vertex data of one mesh (12.8: positions, flat normals,
 /// tangents, UV0).
 struct MeshBuf {
@@ -54,7 +57,7 @@ pub fn build(id: &str) -> Result<Greybox, String> {
 
     // One mesh per room and surface (12.8): every solid of that room with
     // that surface, merged. `Opening` solids are not in the file.
-    let mut groups: Vec<((u8, u8), Vec<(usize, &Solid)>)> = Vec::new();
+    let mut groups: Vec<((u8, u8), SolidList)> = Vec::new();
     for (index, solid) in geometry.solids.iter().enumerate() {
         if solid.part == Part::Opening {
             continue;
