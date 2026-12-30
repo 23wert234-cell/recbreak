@@ -101,7 +101,7 @@ impl Plugin for RenderPlugin {
         // `setup_temporary_lights`. Until REN-07 there is no baked light.
         app.insert_resource(GlobalAmbientLight {
             color: Color::WHITE,
-            brightness: 300.0,
+            brightness: 1000.0,
             ..default()
         })
         .init_resource::<RenderScale>()
