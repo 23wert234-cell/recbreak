@@ -160,7 +160,7 @@ fn spec_values_match_code() {
     // The states and commands the shell carries match the spec tables.
     assert_eq!(APP_STATES.len(), 5);
     assert_eq!(OVERLAY_STATES.len(), 4);
-    assert_eq!(ufg::CONSOLE_COMMANDS.len(), 14);
+    assert_eq!(ufg::CONSOLE_COMMANDS.len(), 16);
 }
 
 /// SPEC.md 13.7: every command exists from its task row; before that task,
@@ -183,8 +183,9 @@ fn command_table_matches_tasks() {
             _ => unmerged.push(name),
         }
     }
-    // The table has 12 rows: the three `bot_*` commands share one row.
-    assert_eq!(merged.len() + unmerged.len(), 12);
+    // The table has 13 rows: the three `bot_*` commands share one row, `fov` and
+    // `sensitivity` another one.
+    assert_eq!(merged.len() + unmerged.len(), 13);
 
     // CORE-09 and PLR-02 are merged: those commands do something.
     let mut app = headless_with_assets();

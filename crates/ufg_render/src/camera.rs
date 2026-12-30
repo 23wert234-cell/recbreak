@@ -19,20 +19,29 @@ use ufg_sim::aim::AimState;
 use ufg_sim::movement::MotorState;
 
 /// Mouse counts to degrees (SPEC.md 13.4): `0.022 × sensitivity`.
-/// The sensitivity setting itself lives in the UI (13.4); the camera
-/// uses the default 1.0 until the settings window exists.
 pub const DEG_PER_COUNT: f32 = 0.022;
-pub const DEFAULT_SENSITIVITY: f32 = 1.0;
+/// The default mouse sensitivity (SPEC.md 13.4).
+pub const DEFAULT_SENSITIVITY: f32 = 2.0;
 
-/// The `camera_motion` setting (SPEC.md 4.8): 0..1, default 1.
+/// The settings of 13.4 that the view uses. UI-03 saves them; until then
+/// the console commands `fov` and `sensitivity` change them.
 #[derive(Resource)]
 pub struct CameraSettings {
+    /// SPEC.md 4.8: 0..1, default 1.
     pub camera_motion: f32,
+    /// Horizontal field of view on screen in degrees (6.3).
+    pub fov_deg: f32,
+    /// Mouse sensitivity (13.4).
+    pub sensitivity: f32,
 }
 
 impl Default for CameraSettings {
     fn default() -> Self {
-        Self { camera_motion: 1.0 }
+        Self {
+            camera_motion: 1.0,
+            fov_deg: crate::lens::DEFAULT_FOV_DEG,
+            sensitivity: DEFAULT_SENSITIVITY,
+        }
     }
 }
 
@@ -53,6 +62,8 @@ pub struct ViewPlayer {
     pub motor: MotorState,
     pub aim: AimState,
     pub ads_t: f32,
+    /// A weapon is in the hands: the mouse moves the barrel first (4.6).
+    pub armed: bool,
     pub dead: bool,
     pub dead_pos: Vec3,
     pub dead_vel: f32,
@@ -64,6 +75,7 @@ impl Default for ViewPlayer {
             motor: MotorState::new([0.0, 0.0, 0.0], 100.0),
             aim: AimState::default(),
             ads_t: 0.0,
+            armed: false,
             dead: false,
             dead_pos: Vec3::ZERO,
             dead_vel: 0.0,

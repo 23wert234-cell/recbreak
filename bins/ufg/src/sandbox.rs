@@ -309,6 +309,7 @@ fn sync_view(sim: Res<MatchSim>, mut view: ResMut<ViewPlayer>) {
     view.motor = sim.player.clone();
     view.aim = sim.aim;
     view.ads_t = sim.ads_t;
+    view.armed = sim.armed;
     view.dead = sim.dead;
     if sim.dead {
         view.dead_pos = Vec3::from(sim.player.pos);

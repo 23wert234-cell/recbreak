@@ -89,6 +89,24 @@ pub fn step_aim(
     }
 }
 
+/// 4.6 "No weapon in the hands": there is no barrel to move first, so the
+/// mouse turns the view directly. An offset left over from a weapon still
+/// runs out with the view follow.
+pub fn step_look(
+    state: &AimState,
+    delta_deg: [f32; 2],
+    ads_t: f32,
+    dt: f32,
+    cfg: &Player,
+) -> AimState {
+    let turned = AimState {
+        view_yaw_deg: state.view_yaw_deg + delta_deg[0],
+        view_pitch_deg: state.view_pitch_deg + delta_deg[1],
+        ..*state
+    };
+    step_aim(&turned, [0.0; 2], ads_t, dt, cfg)
+}
+
 /// The inputs of one sway evaluation, 4.6.
 pub struct SwayInput {
     pub match_seed: u64,

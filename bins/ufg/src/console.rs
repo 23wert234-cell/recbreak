@@ -184,6 +184,8 @@ fn run_command(world: &mut World, command: &ConsoleCommand) -> String {
         "timescale" => timescale_command(world, command),
         "show_rooms" => show_rooms_command(world),
         "noclip" => noclip_command(world),
+        "fov" => view_setting(world, command, 85.0..=110.0, |s| &mut s.fov_deg),
+        "sensitivity" => view_setting(world, command, 0.05..=10.0, |s| &mut s.sensitivity),
         // 13.7: a command exists from its task row, else it answers this.
         _ => "not available yet".to_owned(),
     }
@@ -239,6 +241,32 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
     )));
     world.insert_resource(sandbox::RoomsSpawned(false));
     format!("map {id} loaded")
+}
+
+/// `fov` and `sensitivity` (13.7): change a view setting of 13.4 until the
+/// game ends; without a value print it.
+fn view_setting(
+    world: &mut World,
+    command: &ConsoleCommand,
+    range: std::ops::RangeInclusive<f32>,
+    field: fn(&mut ufg_render::CameraSettings) -> &mut f32,
+) -> String {
+    let name = &command.name;
+    let mut settings = world.get_resource_or_init::<ufg_render::CameraSettings>();
+    let value = field(&mut settings);
+    if let Some(raw) = command.args.first() {
+        match raw.parse::<f32>() {
+            Ok(new) if range.contains(&new) => *value = new,
+            _ => {
+                return format!(
+                    "{name} <{} to {}>: value out of range",
+                    range.start(),
+                    range.end()
+                );
+            }
+        }
+    }
+    format!("{name} {value}")
 }
 
 /// `timescale <0.1 to 4>` (13.7): the speed of [`Time<Virtual>`], offline.

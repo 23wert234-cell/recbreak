@@ -63,7 +63,7 @@ impl InputCollector {
     }
 
     /// Build this tick's [`PlayerInput`] from the raw state. `sensitivity`
-    /// is the 13.4 mouse sensitivity (default 1.0).
+    /// is the 13.4 mouse sensitivity (default 2.0).
     pub fn collect(&mut self, raw: &RawInput, sensitivity: f32) -> PlayerInput {
         let mut input = PlayerInput {
             move_x: raw.move_x.clamp(-127, 127),
@@ -265,6 +265,7 @@ pub fn collect_input(
     mut collector: ResMut<InputCollector>,
     mut current: ResMut<CurrentInput>,
     mut pending: ResMut<ufg_render::MousePending>,
+    settings: Res<ufg_render::CameraSettings>,
 ) {
     let first = !pending.frame_taken;
     let counts = if first { pending.take() } else { [0.0, 0.0] };
@@ -272,8 +273,7 @@ pub fn collect_input(
     raw.mouse_counts = counts;
     raw.held.set(std::mem::take(&mut pending.pressed));
     raw.crouch_pressed = std::mem::take(&mut pending.crouch) % 2 == 1;
-    // 13.4 default: sensitivity 1.0.
-    current.0 = collector.collect(&raw, 1.0);
+    current.0 = collector.collect(&raw, settings.sensitivity);
 }
 
 /// 13.7: while the console is open the game sees no keys; crouch stays.
@@ -303,6 +303,7 @@ pub fn install_input(app: &mut App) -> &mut App {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AccumulatedMouseMotion>()
         .init_resource::<ufg_render::MousePending>()
+        .init_resource::<ufg_render::CameraSettings>()
         .add_message::<MouseMotion>()
         .add_systems(
             RunFixedMainLoop,

@@ -141,6 +141,8 @@ The view and the barrel are separate directions. The player's mouse moves the ba
 | View follow rate `k` | 1.5 per second | 6.0 per second |
 | Rotation pivot of the weapon | Shoulder point | Camera position |
 
+No weapon in the hands (also in the sandbox until WPN-01): there is no barrel to move first, so `delta` is added to the view directly and `off` only runs out by step 3 (`step_look`). `MatchSim::armed` decides; WPN-01 sets it.
+
 Limits and rate are interpolated with `ads_t`. `step_aim(state, delta, dt)`:
 
 1. `off += delta`
