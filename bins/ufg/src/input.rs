@@ -23,7 +23,7 @@ pub struct RawInput {
     pub move_x: i8,
     pub move_y: i8,
     /// Raw mouse counts this tick (pixels).
-    pub mouse_counts: [i32; 2],
+    pub mouse_counts: [f32; 2],
     /// Level state of the held keys and buttons (3.2: level, not edges).
     pub held: Buttons,
     /// Weapon select key this tick: 0 none, 1..=5 per 3.2.
@@ -68,8 +68,8 @@ impl InputCollector {
         let mut input = PlayerInput {
             move_x: raw.move_x.clamp(-127, 127),
             move_y: raw.move_y.clamp(-127, 127),
-            look_dx: Self::quantise(raw.mouse_counts[0] as f32 * sensitivity, &mut self.rem_x),
-            look_dy: Self::quantise(raw.mouse_counts[1] as f32 * sensitivity, &mut self.rem_y),
+            look_dx: Self::quantise(raw.mouse_counts[0] * sensitivity, &mut self.rem_x),
+            look_dy: Self::quantise(raw.mouse_counts[1] * sensitivity, &mut self.rem_y),
             buttons: raw.held,
             select: raw.select,
         };
@@ -217,7 +217,7 @@ pub fn read_raw_input(
         }
     }
     raw.crouch_pressed = keys.just_pressed(KeyCode::ControlLeft);
-    raw.mouse_counts = [motion_delta.x as i32, motion_delta.y as i32];
+    raw.mouse_counts = [motion_delta.x, motion_delta.y];
     raw
 }
 
@@ -232,11 +232,27 @@ pub struct CurrentInput(pub PlayerInput);
 /// have not taken yet stay in [`MousePending`] for the camera to show.
 pub fn accumulate_mouse(
     accumulated: Res<AccumulatedMouseMotion>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     mut pending: ResMut<ufg_render::MousePending>,
 ) {
+    for (key, action) in KEY_BINDINGS {
+        if let (Some(code), Some(bit)) = (key_code(key), held_bit(action))
+            && keys.just_pressed(code)
+        {
+            pending.pressed |= bit;
+        }
+    }
+    if mouse.just_pressed(MouseButton::Left) {
+        pending.pressed |= Buttons::FIRE;
+    }
+    if mouse.just_pressed(MouseButton::Right) {
+        pending.pressed |= Buttons::ADS;
+    }
+    pending.crouch += u32::from(keys.just_pressed(KeyCode::ControlLeft));
     pending.frame_taken = false;
-    pending.counts[0] += accumulated.delta.x as i64;
-    pending.counts[1] += accumulated.delta.y as i64;
+    pending.counts[0] += f64::from(accumulated.delta.x);
+    pending.counts[1] += f64::from(accumulated.delta.y);
 }
 
 /// Collect input every tick (3.2): keys, mouse buttons and the frame's
@@ -251,14 +267,28 @@ pub fn collect_input(
     mut pending: ResMut<ufg_render::MousePending>,
 ) {
     let first = !pending.frame_taken;
-    let counts = if first { pending.take() } else { [0, 0] };
+    let counts = if first { pending.take() } else { [0.0, 0.0] };
     let mut raw = read_raw_input(&keys, &mouse, Vec2::ZERO);
     raw.mouse_counts = counts;
-    if !first {
-        raw.crouch_pressed = false;
-    }
+    raw.held.set(std::mem::take(&mut pending.pressed));
+    raw.crouch_pressed = std::mem::take(&mut pending.crouch) % 2 == 1;
     // 13.4 default: sensitivity 1.0.
     current.0 = collector.collect(&raw, 1.0);
+}
+
+/// 13.7: while the console is open the game sees no keys; crouch stays.
+pub fn neutral_input(
+    mut current: ResMut<CurrentInput>,
+    mut pending: ResMut<ufg_render::MousePending>,
+) {
+    let crouched = current.0.buttons.has(Buttons::CROUCH);
+    current.0 = PlayerInput::default();
+    if crouched {
+        current.0.buttons.set(Buttons::CROUCH);
+    }
+    pending.taken = pending.counts;
+    pending.pressed = 0;
+    pending.crouch = 0;
 }
 
 /// Install input collection into the app (PLR-01). 13.7: while the console
@@ -282,7 +312,10 @@ pub fn install_input(app: &mut App) -> &mut App {
         )
         .add_systems(
             FixedPreUpdate,
-            collect_input.run_if(crate::console::game_input_allowed),
+            (
+                collect_input.run_if(crate::console::game_input_allowed),
+                neutral_input.run_if(not(crate::console::game_input_allowed)),
+            ),
         );
     app
 }

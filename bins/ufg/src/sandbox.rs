@@ -257,7 +257,9 @@ pub fn install_sandbox_in(
     // collected per tick, sent per tick, right after the collection.
     app.add_systems(
         FixedPreUpdate,
-        send_input.after(crate::input::collect_input),
+        send_input
+            .after(crate::input::collect_input)
+            .after(crate::input::neutral_input),
     );
 
     // The camera follows the simulation (1.14), after the render plugin has

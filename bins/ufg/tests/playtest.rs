@@ -108,3 +108,130 @@ fn door_with_f() {
         );
     }
 }
+#[test]
+fn crouch_and_jump() {
+    for fps in [30u32, 64, 144, 240] {
+        let mut a = app("testbox", fps);
+        place(&mut a, 18.0, 16.0, 90.0);
+        let (mut ok, mut last) = (0, 0.0f32);
+        for _ in 0..20 {
+            key(&mut a, KeyCode::ControlLeft, true);
+            for _ in 0..(fps / 12).max(1) {
+                a.update();
+            }
+            key(&mut a, KeyCode::ControlLeft, false);
+            for _ in 0..fps * 5 / 8 + 1 {
+                a.update();
+            }
+            let s = a.world().resource::<MatchSim>().player.stance_t;
+            if (s - last).abs() > 0.5 {
+                ok += 1;
+            }
+            last = s;
+        }
+        // a tap of one frame
+        let mut taps = 0;
+        let mut a = app("testbox", fps);
+        place(&mut a, 18.0, 16.0, 90.0);
+        for _ in 0..10 {
+            a.world_mut().resource_mut::<MatchSim>().player.stamina = 100.0;
+            key(&mut a, KeyCode::Space, true);
+            a.update();
+            key(&mut a, KeyCode::Space, false);
+            let mut top = 0.0f32;
+            for _ in 0..fps {
+                a.update();
+                top = top.max(a.world().resource::<MatchSim>().player.pos[1]);
+            }
+            if top > 0.3 {
+                taps += 1;
+            }
+        }
+        assert_eq!(
+            (ok, taps),
+            (20, 10),
+            "{fps} fps: crouch presses, one-frame jump taps"
+        );
+    }
+}
+#[test]
+fn view_is_smooth() {
+    for fps in [30u32, 64, 144, 240] {
+        let mut a = app("testbox", fps);
+        place(&mut a, 18.0, 16.0, 90.0);
+        for _ in 0..fps / 4 {
+            a.update();
+        }
+        let sum = |a: &App| {
+            let v = a.world().resource::<ViewPlayer>().aim;
+            v.view_yaw_deg + v.off_yaw_deg
+        };
+        let base = sum(&a);
+        let (mut worst, mut back, mut last, mut n) = (0.0f32, 0, base, 0);
+        for _ in 0..fps {
+            a.world_mut()
+                .resource_mut::<Messages<MouseMotion>>()
+                .write(MouseMotion {
+                    delta: Vec2::new(10.0, 0.0),
+                });
+            n += 10;
+            a.update();
+            let v = sum(&a);
+            worst = worst.max((v - base - n as f32 * 0.022).abs());
+            if v < last - 0.001 {
+                back += 1;
+            }
+            last = v;
+        }
+        assert!(
+            worst < 0.01 && back == 0,
+            "{fps} fps: view error {worst} deg, {back} frames back"
+        );
+    }
+}
+#[test]
+fn slow_fractional_mouse() {
+    let mut a = app("testbox", 144);
+    place(&mut a, 18.0, 16.0, 90.0);
+    a.update();
+    let sum = |a: &App| {
+        let v = a.world().resource::<MatchSim>().aim;
+        v.view_yaw_deg + v.off_yaw_deg
+    };
+    let base = sum(&a);
+    for _ in 0..200 {
+        a.world_mut()
+            .resource_mut::<Messages<MouseMotion>>()
+            .write(MouseMotion {
+                delta: Vec2::new(0.5, 0.0),
+            });
+        a.update();
+    }
+    let got = sum(&a) - base;
+    assert!(
+        (got - 2.2).abs() < 0.02,
+        "200 moves of 0.5 counts: {got} deg, want 2.2"
+    );
+}
+#[test]
+fn console_stops_walking() {
+    let mut a = app("testbox", 64);
+    place(&mut a, 10.0, 16.0, 90.0);
+    key(&mut a, KeyCode::KeyW, true);
+    for _ in 0..64 {
+        a.update();
+    }
+    key(&mut a, KeyCode::F1, true);
+    a.update();
+    key(&mut a, KeyCode::F1, false);
+    key(&mut a, KeyCode::KeyW, false);
+    for _ in 0..32 {
+        a.update();
+    }
+    let x = a.world().resource::<MatchSim>().player.pos[0];
+    for _ in 0..64 {
+        a.update();
+    }
+    let moved = a.world().resource::<MatchSim>().player.pos[0] - x;
+    assert!(moved.abs() < 0.01, "moved {moved} m with the console open");
+}
