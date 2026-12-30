@@ -47,12 +47,10 @@ jobs:
       - name: xtask placeholders
         run: cargo run -p xtask -- placeholders
       # CORE-09: the sandbox tests and the sandbox smoke run need the cooked
-      # files of depot (SPEC.md 1.13, 16-tasks.md CORE-09). Bug #50: the
-      # picture check runs the sandbox of depot and testbox, so cook both.
-      - name: cook depot and testbox
-        run: |
-          cargo run -p ufg-cook -- map --id depot
-          cargo run -p ufg-cook -- map --id testbox
+      # files of every map (SPEC.md 1.13, 16-tasks.md CORE-09). Bug #50, bug
+      # #58: the picture check runs the sandbox of all five maps, so cook all.
+      - name: cook all maps
+        run: cargo run -p ufg-cook -- map
       - name: cargo nextest run
         run: cargo nextest run --workspace
       # REN-01 image tests (SPEC.md 6.1): they need a window and a software
@@ -72,21 +70,24 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --smoke-test 10
           # CORE-09 (SPEC.md 1.13): the sandbox starts from the cooked files.
           xvfb-run -a -s "-screen 0 1280x720x24" target/debug/ufg --sandbox depot --smoke-test 10
-      # Bug #50 (SPEC.md 15.4): exit code alone lets an empty window pass.
-      # The picture of the game must show content.
+      # Bug #50, bug #58 (SPEC.md 15.4): exit code alone lets an empty window
+      # pass. The picture of the game must show content, for all five maps.
       - name: check the picture of the game
         run: |
           sudo apt-get install -y imagemagick
-          xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --sandbox depot --smoke-test 20 & P=$!; sleep 15; import -window root depot.png; wait $P'
-          cargo run -p xtask -- check-picture depot.png
-          xvfb-run -a -s "-screen 0 1280x720x24" bash -c 'target/debug/ufg --sandbox testbox --smoke-test 20 & P=$!; sleep 15; import -window root testbox.png; wait $P'
-          cargo run -p xtask -- check-picture testbox.png
+          for m in depot testbox tower ward range; do
+            xvfb-run -a -s "-screen 0 1280x720x24" bash -c "target/debug/ufg --sandbox $m --smoke-test 20 & P=\$!; sleep 15; import -window root $m.png; wait \$P"
+            cargo run -p xtask -- check-picture $m.png
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: game-pictures
           path: |
             depot.png
             testbox.png
+            tower.png
+            ward.png
+            range.png
 
   test-windows:
     runs-on: windows-2025
