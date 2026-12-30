@@ -71,7 +71,7 @@ fn leaf_opens_away_from_the_user_in_29_ticks() {
     assert!((sim.angle_deg() - OPEN_DEG).abs() < 1e-3);
 
     // The leaf swung to the +Z side, away from the user at -Z.
-    let (min, max) = leaf_bounds(&b02, state.dir, sim.angle_deg());
+    let (min, max) = leaf_bounds(&b02, (0.0, b02.width), state.dir, sim.angle_deg());
     assert!(
         max[2] > b02.hinge[2] + 0.5,
         "leaf must swing away from the user"
@@ -230,4 +230,38 @@ fn use_limits() {
     step_door(&mut moving, &b02, &[]);
     assert!(moving.moving());
     assert!(use_door(&mut moving, cam, 180.0, &b02, side).is_none());
+}
+
+/// 12.1 "Door leaf": the double door w03 of ward has two leaves that close
+/// the opening together and both swing away from the user.
+#[test]
+fn double_door_has_two_leaves() {
+    let layout = ufg_map::load("ward").unwrap();
+    let geometry = ufg_map::geometry::build(&layout).unwrap();
+    let w03 = geometry.doors.iter().find(|d| d.id == "w03").unwrap();
+    let leaves = ufg_sim::doors::leaves(w03);
+    assert_eq!(leaves.len(), 2);
+    let closed: Vec<_> = leaves
+        .iter()
+        .map(|&l| leaf_bounds(w03, l, 1, 0.0))
+        .collect();
+    let x = w03.hinge[0];
+    assert!((closed[0].0[0] - x).abs() < 1e-3 && (closed[0].1[0] - x - 1.2).abs() < 1e-3);
+    assert!((closed[1].0[0] - x - 1.2).abs() < 1e-3 && (closed[1].1[0] - x - 2.4).abs() < 1e-3);
+    for &l in &leaves {
+        let (min, max) = leaf_bounds(w03, l, 1, OPEN_DEG);
+        assert!(max[2] > w03.hinge[2] + 1.0 && min[2] > w03.hinge[2] - 0.3);
+    }
+    let (a, b) = ([x + 1.2, 1.0, 19.0], [x + 1.2, 1.0, 21.0]);
+    assert!(leaf_blocks_ray(
+        w03,
+        1,
+        0.0,
+        [x + 0.6, 1.0, 19.0],
+        [x + 0.6, 1.0, 21.0]
+    ));
+    assert!(
+        !leaf_blocks_ray(w03, 1, OPEN_DEG, a, b),
+        "the middle is free"
+    );
 }

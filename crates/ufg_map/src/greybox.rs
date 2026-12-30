@@ -54,8 +54,8 @@ pub fn build(id: &str) -> Result<Greybox, String> {
 
     // One mesh per room and surface (12.8): every solid of that room with
     // that surface, merged. `Opening` solids are not in the file.
-    let mut groups: Vec<((u8, u8), Vec<&Solid>)> = Vec::new();
-    for solid in &geometry.solids {
+    let mut groups: Vec<((u8, u8), Vec<(usize, &Solid)>)> = Vec::new();
+    for (index, solid) in geometry.solids.iter().enumerate() {
         if solid.part == Part::Opening {
             continue;
         }
@@ -63,8 +63,8 @@ pub fn build(id: &str) -> Result<Greybox, String> {
             .iter_mut()
             .find(|((r, s), _)| *r == solid.room && *s == solid.surface)
         {
-            Some((_, solids)) => solids.push(solid),
-            None => groups.push(((solid.room, solid.surface), vec![solid])),
+            Some((_, solids)) => solids.push((index, solid)),
+            None => groups.push(((solid.room, solid.surface), vec![(index, solid)])),
         }
     }
 
@@ -91,11 +91,11 @@ pub fn build(id: &str) -> Result<Greybox, String> {
             uv: Vec::new(),
             indices: Vec::new(),
         };
-        for solid in solids {
-            // Bug #57: the room box of this solid's room drives both draw
-            // rules (see `push_solid`).
-            let bounds = room_bounds(&layout.rooms, *room);
-            push_solid(solid, bounds, &mut buf);
+        for &(index, solid) in solids {
+            match &solid.shape {
+                Shape::Wedge { min, max, high } => push_wedge(*min, *max, *high, &mut buf),
+                _ => push_clipped_box(index, &geometry.solids, &layout.rooms, &mut buf),
+            }
         }
         // Bug #57 rule 1: one flat rectangle facing down at `c − 0.002 m`
         // in the room's `Wall` mesh, where the ceiling is a hole because a
@@ -189,9 +189,8 @@ pub fn build(id: &str) -> Result<Greybox, String> {
     }
 
     // 6.7.5: one low-polygon shadow proxy per map: walls, slabs, stairs and
-    // cover above 1.0 m, as boxes and wedges only. Bug #57 rule 2 applies
-    // here too.
-    let proxy = shadow_proxy_mesh(&geometry, &layout.rooms);
+    // cover above 1.0 m, as boxes and wedges only.
+    let proxy = shadow_proxy_mesh(&geometry);
     names.push("shadow_proxy".to_string());
     meshes.push(crate::glb::FullMesh {
         name: "shadow_proxy".to_string(),
@@ -210,19 +209,6 @@ pub fn build(id: &str) -> Result<Greybox, String> {
         mesh_names: names,
         solids: geometry.solids.len(),
     })
-}
-
-/// The bounds of one room as `[x0, x1, z0, z1, y0, y1]`.
-fn room_bounds(rooms: &[ufg_core::data::Room], room: u8) -> Option<[f32; 6]> {
-    let r = rooms.get(room as usize)?;
-    Some([
-        r.x[0] as f32,
-        r.x[1] as f32,
-        r.z[0] as f32,
-        r.z[1] as f32,
-        r.y[0] as f32,
-        r.y[1] as f32,
-    ])
 }
 
 /// Bug #57 rule 1: per room, the rectangles that get a flat ceiling — for
@@ -305,8 +291,8 @@ fn subtract_rects(base: [f32; 4], cuts: &[[f32; 4]]) -> Vec<[f32; 4]> {
 }
 
 /// The shadow proxy mesh (6.7.5): walls, slabs (floor and ceiling), stairs
-/// and cover above 1.0 m, boxes and wedges only. Bug #57 rule 2 applies.
-fn shadow_proxy_mesh(geometry: &Geometry, rooms: &[ufg_core::data::Room]) -> MeshBuf {
+/// and cover above 1.0 m, boxes and wedges only.
+fn shadow_proxy_mesh(geometry: &Geometry) -> MeshBuf {
     let mut proxy = MeshBuf {
         positions: Vec::new(),
         normals: Vec::new(),
@@ -316,8 +302,7 @@ fn shadow_proxy_mesh(geometry: &Geometry, rooms: &[ufg_core::data::Room]) -> Mes
     };
     for solid in &geometry.solids {
         if in_shadow_proxy(solid) {
-            let bounds = room_bounds(rooms, solid.room);
-            push_solid(solid, bounds, &mut proxy);
+            push_solid(solid, &mut proxy);
         }
     }
     proxy
@@ -367,8 +352,8 @@ fn leaf_box(
             let z1 = if leaf == 0 { half } else { 0.0 };
             (
                 translation,
-                [hinge[0] - t, hinge[1], hinge[2] + z0],
-                [hinge[0] + t, hinge[1] + door.height, hinge[2] + z1],
+                [hinge[0] - t, hinge[1], translation[2] + z0],
+                [hinge[0] + t, hinge[1] + door.height, translation[2] + z1],
             )
         }
         Axis::Z => {
@@ -382,8 +367,8 @@ fn leaf_box(
             let x1 = if leaf == 0 { half } else { 0.0 };
             (
                 translation,
-                [hinge[0] + x0, hinge[1], hinge[2] - t],
-                [hinge[0] + x1, hinge[1] + door.height, hinge[2] + t],
+                [translation[0] + x0, hinge[1], hinge[2] - t],
+                [translation[0] + x1, hinge[1] + door.height, hinge[2] + t],
             )
         }
     }
@@ -392,19 +377,20 @@ fn leaf_box(
 /// Appends one solid as world-space triangles with flat normals, tangents and
 /// UV0 (12.8 output rules). Boxes become 6-sided meshes; wedges become a
 /// bottom face, a high-side face, two end triangles and two sloped faces.
-/// Bug #57 draw rules, computed as a face mask
-/// `[bottom, top, -x, +x, -z, +z]` from `room`, the room box of the solid's
-/// room: a side face of a `Floor` or `Ceiling` solid in the plane of the room
-/// is skipped, the bottom face of a `Wall` solid whose box lies outside the
-/// room is skipped, and the end faces of a thin `Wall` solid are skipped.
-fn push_solid(solid: &Solid, room: Option<[f32; 6]>, out: &mut MeshBuf) {
-    let mut mask = [false; 6];
-    let (min, max) = match &solid.shape {
-        Shape::Box { min, max } => (*min, *max),
-        Shape::Wedge { min, max, high } => {
-            push_wedge(*min, *max, *high, out);
-            return;
+fn push_solid(solid: &Solid, out: &mut MeshBuf) {
+    match &solid.shape {
+        Shape::Wedge { min, max, high } => push_wedge(*min, *max, *high, out),
+        shape => {
+            let (min, max) = shape_bounds(shape);
+            push_box(min, max, [0.0; 3], [false; 6], out);
         }
+    }
+}
+
+/// The bounding box of a shape.
+fn shape_bounds(shape: &Shape) -> ([f32; 3], [f32; 3]) {
+    match shape {
+        Shape::Box { min, max } | Shape::Wedge { min, max, .. } => (*min, *max),
         Shape::Hull { points } => {
             let mut min = [f32::MAX; 3];
             let mut max = [f32::MIN; 3];
@@ -416,41 +402,75 @@ fn push_solid(solid: &Solid, room: Option<[f32; 6]>, out: &mut MeshBuf) {
             }
             (min, max)
         }
-    };
-    match solid.part {
-        Part::Floor | Part::Ceiling => {
-            if let Some(b) = room {
-                mask[2] = (min[0] - b[0]).abs() < EPS;
-                mask[3] = (max[0] - b[1]).abs() < EPS;
-                mask[4] = (min[2] - b[2]).abs() < EPS;
-                mask[5] = (max[2] - b[3]).abs() < EPS;
-            }
-        }
-        Part::Wall => {
-            if let Some(b) = room {
-                // The ground or the slab of the room below hides the bottom,
-                // and the floor slab hides a bottom at the floor plane.
-                mask[0] = min[0] < b[0] - EPS
-                    || max[0] > b[1] + EPS
-                    || min[2] < b[2] - EPS
-                    || max[2] > b[3] + EPS
-                    || (min[1] - b[4]).abs() < EPS;
-            }
-            // End faces: a wall thin in Z ends in its ±X faces, a wall thin in
-            // X in its ±Z faces. At a corner the crossing wall covers the
-            // plane, and at the map edge the face looks outside.
-            if max[2] - min[2] < 1.0 {
-                mask[2] = true;
-                mask[3] = true;
-            }
-            if max[0] - min[0] < 1.0 {
-                mask[4] = true;
-                mask[5] = true;
-            }
-        }
-        _ => {}
     }
-    push_box(min, max, [0.0; 3], mask, out);
+}
+
+/// Which of two faces in one plane is drawn; the smaller one wins. First
+/// the solid of the room the face looks into (`front` is a point just before
+/// the face), because 6.7 can hide every other room; then walls; then the
+/// order of the solids.
+fn draw_rank(
+    index: usize,
+    solid: &Solid,
+    rooms: &[ufg_core::data::Room],
+    front: [f32; 3],
+) -> (bool, bool, usize) {
+    let inside = rooms.get(solid.room as usize).is_some_and(|r| {
+        [r.x, r.y, r.z]
+            .iter()
+            .zip(front)
+            .all(|(range, v)| v > range[0] as f32 && v < range[1] as f32)
+    });
+    (!inside, solid.part != Part::Wall, index)
+}
+
+/// One solid box without the parts of its faces that another solid draws
+/// already: same plane, same direction, smaller [`draw_rank`] (12.8, bug
+/// #57). Everything else stays, also jambs and wall ends.
+fn push_clipped_box(
+    index: usize,
+    solids: &[Solid],
+    rooms: &[ufg_core::data::Room],
+    out: &mut MeshBuf,
+) {
+    let (min, max) = shape_bounds(&solids[index].shape);
+    for axis in 0..3 {
+        // The two axes of the face plane, X before Y before Z.
+        let (u, v) = [(1, 2), (0, 2), (0, 1)][axis];
+        for high in [false, true] {
+            let plane = if high { max[axis] } else { min[axis] };
+            let face = [min[u], max[u], min[v], max[v]];
+            let mut cuts: Vec<[f32; 4]> = Vec::new();
+            for (i, o) in solids.iter().enumerate() {
+                if i == index || o.part == Part::Opening || matches!(o.shape, Shape::Wedge { .. }) {
+                    continue;
+                }
+                let (a, b) = shape_bounds(&o.shape);
+                let other = if high { b[axis] } else { a[axis] };
+                if (other - plane).abs() >= EPS {
+                    continue;
+                }
+                let Some(hit) = intersect(face, [a[u], b[u], a[v], b[v]]) else {
+                    continue;
+                };
+                let mut front = [0.0; 3];
+                front[axis] = plane + if high { 0.01 } else { -0.01 };
+                front[u] = (hit[0] + hit[1]) / 2.0;
+                front[v] = (hit[2] + hit[3]) / 2.0;
+                if draw_rank(i, o, rooms, front) < draw_rank(index, &solids[index], rooms, front) {
+                    cuts.push(hit);
+                }
+            }
+            for [u0, u1, v0, v1] in subtract_rects(face, &cuts) {
+                let (mut lo, mut hi) = (min, max);
+                (lo[u], hi[u], lo[v], hi[v]) = (u0, u1, v0, v1);
+                // Order of `push_box`: bottom, top, −X, +X, −Z, +Z.
+                let mut mask = [true; 6];
+                mask[[2, 0, 4][axis] + usize::from(high)] = false;
+                push_box(lo, hi, [0.0; 3], mask, out);
+            }
+        }
+    }
 }
 
 /// Six axis-aligned faces, each with its own vertices (flat normals), a
@@ -786,17 +806,7 @@ mod tests {
             portals: Vec::new(),
             doors: Vec::new(),
         };
-        let rooms = vec![ufg_core::data::Room {
-            id: "T0".to_string(),
-            name: String::new(),
-            x: [-10.0, 10.0],
-            z: [-10.0, 10.0],
-            y: [-10.0, 10.0],
-            floor: String::new(),
-            wall: String::new(),
-            tags: Vec::new(),
-        }];
-        let proxy = shadow_proxy_mesh(&geometry, &rooms);
+        let proxy = shadow_proxy_mesh(&geometry);
         // Five solids in (four boxes and one cover above 1.0 m): 12 triangles
         // (36 indices) and 24 vertices per box.
         assert_eq!(proxy.indices.len(), 5 * 36);
@@ -821,8 +831,7 @@ mod tests {
             &mut out,
         );
         assert_eq!(out.indices.len(), 36, "one box is 12 triangles");
-        // Bug #57 rule 2: the four side faces in the room planes are not
-        // drawn; the bottom and the top keep their two triangles.
+        // The mask leaves faces out.
         let mut clipped = MeshBuf {
             positions: Vec::new(),
             normals: Vec::new(),
@@ -838,7 +847,7 @@ mod tests {
             &mut clipped,
         );
         assert_eq!(clipped.indices.len(), 12, "four side faces are not drawn");
-        // Bug #57 rule 3: an exterior wall piece loses its bottom face.
+        // A door leaf has no bottom face.
         let mut no_bottom = MeshBuf {
             positions: Vec::new(),
             normals: Vec::new(),

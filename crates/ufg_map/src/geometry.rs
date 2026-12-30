@@ -611,17 +611,18 @@ fn cut_and_join(rect: Rect, areas: &[(Rect, Kind)]) -> Vec<(Rect, Kind)> {
     let mut out: Vec<(Rect, Kind)> = Vec::new();
     for (ci, column) in columns.iter().enumerate() {
         let same = ci > 0
-            && out.len() >= column.len()
+            && columns[ci - 1].len() == column.len()
             && columns[ci - 1]
                 .iter()
                 .zip(column.iter())
                 .all(|(a, b)| a.1 == b.1 && a.0.2 == b.0.2 && a.0.3 == b.0.3);
         if same {
-            let sb = s_bounds[ci + 1];
-            if let Some(last) = out.last_mut() {
-                last.0.1 = sb;
-                continue;
+            // Every cell of the joined column gets wider, not only the last.
+            let first = out.len() - column.len();
+            for cell in &mut out[first..] {
+                cell.0.1 = s_bounds[ci + 1];
             }
+            continue;
         }
         out.extend(column.iter().copied());
     }
