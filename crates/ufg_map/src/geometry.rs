@@ -453,8 +453,8 @@ fn build_portals(l: &Layout) -> Result<(Vec<Portal>, Vec<DoorBin>), Vec<String>>
         let width = d.width as f32;
         let axis = if d.axis == "x" { Axis::X } else { Axis::Z };
         let hinge = match d.axis.as_str() {
-            "x" => [d.wall as f32, (d.at - d.width / 2.0) as f32, d.y as f32],
-            _ => [(d.at - d.width / 2.0) as f32, d.wall as f32, d.y as f32],
+            "x" => [d.wall as f32, d.y as f32, (d.at - d.width / 2.0) as f32],
+            _ => [(d.at - d.width / 2.0) as f32, d.y as f32, d.wall as f32],
         };
         if d.a != d.b {
             let (Ok(ai), Ok(bi)) = (room_idx(&d.a), room_idx(&d.b)) else {
@@ -768,15 +768,15 @@ fn doors_free(g: &Geometry, errors: &mut Vec<String>) {
         let w = d.width as f64;
         let (lo, hi) = match d.axis {
             Axis::X => (d.hinge[0] as f64 - 0.30, d.hinge[0] as f64 + 0.30),
-            Axis::Z => (d.hinge[1] as f64 - 0.30, d.hinge[1] as f64 + 0.30),
+            Axis::Z => (d.hinge[2] as f64 - 0.30, d.hinge[2] as f64 + 0.30),
         };
         let (a0, a1, t0, t1) = match d.axis {
-            Axis::X => (lo, hi, d.hinge[1] as f64, d.hinge[1] as f64 + w),
+            Axis::X => (lo, hi, d.hinge[2] as f64, d.hinge[2] as f64 + w),
             Axis::Z => (d.hinge[0] as f64, d.hinge[0] as f64 + w, lo, hi),
         };
         let probe = (
-            [a0 as f32, d.hinge[2], t0 as f32],
-            [a1 as f32, d.hinge[2] + h as f32, t1 as f32],
+            [a0 as f32, d.hinge[1], t0 as f32],
+            [a1 as f32, d.hinge[1] + h as f32, t1 as f32],
         );
         for s in &g.solids {
             if overlap(probe, bounds(s), 0.001) {

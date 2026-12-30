@@ -365,12 +365,12 @@ fn leaf_collider(door: &DoorBin) -> Collider {
     let h = door.hinge;
     let (min, max) = match door.axis {
         Axis::Z => (
-            [h[0], h[2], h[1] - t],
-            [h[0] + door.width, h[2] + door.height, h[1] + t],
+            [h[0], h[1], h[2] - t],
+            [h[0] + door.width, h[1] + door.height, h[2] + t],
         ),
         Axis::X => (
-            [h[0] - t, h[2], h[1]],
-            [h[0] + t, h[2] + door.height, h[1] + door.width],
+            [h[0] - t, h[1], h[2]],
+            [h[0] + t, h[1] + door.height, h[2] + door.width],
         ),
     };
     box_collider(min, max)
