@@ -1,16 +1,16 @@
-//! `xtask check-picture` (SPEC.md 15.4, bug #50): a picture of the running
-//! game must show something. The check fails when
-//! - more than 5 % of the pixels are the clear colour `#0B0D0C`
-//!   (each channel within 4 of `11, 13, 12`), or
-//! - fewer than 3 % of the pixels differ by more than 16 in one channel from
-//!   the most common colour.
+//! `xtask check-picture` (SPEC.md 15.4, bug #50, bug #58): a picture of the
+//! running game must show something. The check fails when
+//! - more than 5 % of the pixels are empty: all three channels 16 or less,
+//!   so the clear colour `#0B0D0C` and the tone-mapped background `#030404`
+//!   both count as empty,
+//! - or fewer than 3 % of the pixels differ by more than 16 in one channel
+//!   from the most common colour.
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The clear colour, `#0B0D0C` (SPEC.md 1.8, `ufg::CLEAR_COLOR`).
-const CLEAR: [u32; 3] = [11, 13, 12];
-const CLEAR_TOLERANCE: u32 = 4;
-const MAX_CLEAR_PERCENT: f64 = 5.0;
+/// A pixel is empty when every channel is 16 or less (bug #58).
+const EMPTY_CHANNEL_MAX: u32 = 16;
+const MAX_EMPTY_PERCENT: f64 = 5.0;
 const MIN_DIFFERENT_PERCENT: f64 = 3.0;
 const DIFFERENCE: u32 = 16;
 
@@ -30,15 +30,15 @@ pub fn check(path: &Path) -> Result<String, String> {
         return Err("picture is empty".into());
     }
 
-    let clear = pixels
+    let empty = pixels
         .iter()
-        .filter(|p| (0..3).all(|i| p[i].abs_diff(CLEAR[i]) <= CLEAR_TOLERANCE))
+        .filter(|p| (0..3).all(|i| p[i] <= EMPTY_CHANNEL_MAX))
         .count();
-    let clear_percent = 100.0 * clear as f64 / pixels.len() as f64;
-    if clear_percent > MAX_CLEAR_PERCENT {
+    let empty_percent = 100.0 * empty as f64 / pixels.len() as f64;
+    if empty_percent > MAX_EMPTY_PERCENT {
         return Err(format!(
-            "only {clear_percent:.1} % of the pixels are not the clear colour \
-             (at most {MAX_CLEAR_PERCENT:.0} % may be)"
+            "{empty_percent:.1} % of the pixels are empty \
+             (at most {MAX_EMPTY_PERCENT:.0} % may be)"
         ));
     }
 
@@ -57,7 +57,7 @@ pub fn check(path: &Path) -> Result<String, String> {
     }
 
     Ok(format!(
-        "ok: {clear_percent:.1} % clear colour, {different_percent:.1} % differ"
+        "ok: {empty_percent:.1} % empty, {different_percent:.1} % differ"
     ))
 }
 
