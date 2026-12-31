@@ -10033,8 +10033,10 @@ name = "ufg_server"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "directories",
  "lightyear",
  "lightyear_core",
+ "mimalloc",
  "postcard",
  "ron",
  "serde",
@@ -10047,6 +10049,7 @@ dependencies = [
  "ufg_modes",
  "ufg_net",
  "ufg_sim",
+ "ureq",
 ]
 
 [[package]]
