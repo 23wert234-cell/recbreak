@@ -16,6 +16,14 @@ fn weapons() -> Vec<Weapon> {
     ufg_core::data::load_all().expect("load_all").weapons
 }
 
+/// A fixed match seed for the `PENETRATION` stream (1.9).
+const SEED: u64 = 0x51e7;
+
+/// The 5.5 surface table, in file order (1.12).
+fn surfaces() -> Vec<ufg_core::data::Surface> {
+    ufg_core::data::load_all().expect("load_all").surfaces
+}
+
 fn world_of(map: &str) -> World {
     let layout = ufg_map::load(map).expect("load");
     let geom = ufg_map::geometry::build(&layout).expect("build");
@@ -29,6 +37,8 @@ fn projectile_of(w: &Weapon, speed: f64) -> Projectile {
         drag_k: w.drag_k,
         damage: w.damage as f32,
         penetration: w.penetration as f32,
+        initial_penetration: w.penetration as f32,
+        net_id: 0,
         delay_ticks: 0,
         shooter: 0,
         weapon: 0,
@@ -84,7 +94,7 @@ fn ballistics_table_passes() {
         let targets = [25.0_f64, 50.0, 100.0];
         let mut ti = 0;
         for _ in 1..=200u32 {
-            step_projectile(&mut p, 1.0 / 64.0, None, &[]);
+            step_projectile(&mut p, 1.0 / 64.0, None, &[], SEED, &surfaces());
             let x = f64::from(p.pos[0]);
             if ti < targets.len() && x >= targets[ti] {
                 let speed = (f64::from(p.vel[0]).powi(2)
@@ -135,13 +145,13 @@ fn removal_rules() {
     let w = &weapons()[0];
     // Speed below 60 m/s.
     let mut p = projectile_of(w, 50.0);
-    step_projectile(&mut p, 1.0 / 64.0, None, &[]);
+    step_projectile(&mut p, 1.0 / 64.0, None, &[], SEED, &surfaces());
     assert!(!p.alive);
     // After 300 m.
     let mut p = projectile_of(w, 880.0);
     let mut ticks = 0;
     while p.alive && p.travelled <= 300.0 {
-        step_projectile(&mut p, 1.0 / 64.0, None, &[]);
+        step_projectile(&mut p, 1.0 / 64.0, None, &[], SEED, &surfaces());
         ticks += 1;
     }
     assert!(!p.alive);
@@ -150,7 +160,7 @@ fn removal_rules() {
     // After 3 penetrations.
     let mut p = projectile_of(w, 880.0);
     p.penetrations = 4;
-    step_projectile(&mut p, 1.0 / 64.0, None, &[]);
+    step_projectile(&mut p, 1.0 / 64.0, None, &[], SEED, &surfaces());
     assert!(!p.alive);
     // Outside every room box by more than 2 m (testbox: x 0..40).
     let world = world_of("testbox");
@@ -158,7 +168,7 @@ fn removal_rules() {
     p.pos = [20.0, 3.0, 15.0];
     let mut ticks = 0;
     while p.alive && p.pos[0] < 42.5 {
-        step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[]);
+        step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[], SEED, &surfaces());
         ticks += 1;
         assert!(ticks < 20);
     }
@@ -166,7 +176,7 @@ fn removal_rules() {
     // Inside the box: alive.
     let mut p = projectile_of(w, 880.0);
     p.pos = [20.0, 3.0, 15.0];
-    step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[]);
+    step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[], SEED, &surfaces());
     assert!(p.alive);
 }
 
@@ -198,7 +208,14 @@ fn world_hit_stops_the_projectile() {
     let mut hits = Vec::new();
     let mut ticks = 0;
     while p.alive && ticks < 10 {
-        hits.extend(step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[]));
+        hits.extend(step_projectile(
+            &mut p,
+            1.0 / 64.0,
+            Some(&world),
+            &[],
+            SEED,
+            &surfaces(),
+        ));
         ticks += 1;
     }
     assert!(!p.alive);
@@ -206,7 +223,9 @@ fn world_hit_stops_the_projectile() {
     let Hit::World { point, normal, .. } = hits[0] else {
         panic!("expected a world hit, got {:?}", hits[0]);
     };
-    assert!((38.5..=39.5).contains(&point[0]), "hit at x {}", point[0]);
+    // The east wall stands outside the room box (12.8: 0.30 m exterior),
+    // so its face is at x = 40.0 and the hit is at the face.
+    assert!((39.9..=40.0).contains(&point[0]), "hit at x {}", point[0]);
     assert!(normal[0].abs() > 0.9, "normal {normal:?}");
 }
 
@@ -227,7 +246,7 @@ fn hitboxes_are_tested_and_the_shooter_is_excluded() {
         slot: 7,
         capsules: std::slice::from_ref(&capsule),
     }];
-    let hits = step_projectile(&mut p, 1.0 / 64.0, None, &bodies);
+    let hits = step_projectile(&mut p, 1.0 / 64.0, None, &bodies, SEED, &surfaces());
     assert_eq!(hits.len(), 0, "the shooter is excluded: {:?}", hits);
     // Another body: the hit is reported at the capsule.
     let bodies = [BodyHitboxes {
@@ -236,7 +255,7 @@ fn hitboxes_are_tested_and_the_shooter_is_excluded() {
     }];
     let mut p = projectile_of(w, 880.0);
     p.shooter = 7;
-    let hits = step_projectile(&mut p, 1.0 / 64.0, None, &bodies);
+    let hits = step_projectile(&mut p, 1.0 / 64.0, None, &bodies, SEED, &surfaces());
     assert_eq!(hits.len(), 1);
     let Hit::Hitbox {
         slot,
@@ -257,7 +276,7 @@ fn hitboxes_are_tested_and_the_shooter_is_excluded() {
 fn first_step_happens_on_the_firing_tick() {
     let w = &weapons()[0];
     let mut p = projectile_of(w, w.muzzle_speed);
-    step_projectile(&mut p, 1.0 / 64.0, None, &[]);
+    step_projectile(&mut p, 1.0 / 64.0, None, &[], SEED, &surfaces());
     let moved = f64::from(p.pos[0]);
     let want = w.muzzle_speed / 64.0;
     assert!(
@@ -265,4 +284,114 @@ fn first_step_happens_on_the_firing_tick() {
         "first step {moved} m, want {want}"
     );
     assert!(p.travelled > 0.0);
+}
+
+/// 5.5 penetration: the 100 mm table. Each panel in `testbox` is
+/// 100 mm of one surface at z 24..24.1; a shot entered at right angles
+/// at the muzzle speed penetrates exactly the weapons the table lists.
+#[test]
+fn penetration_100mm_table_passes() {
+    let all = [
+        "ar556", "ak762", "smg9", "smg45", "sg12", "dmr762", "bolt762", "p9", "p45", "r357",
+    ];
+    let expected: &[(&str, &[&str])] = &[
+        ("concrete", &[]),
+        ("brick", &[]),
+        ("tile", &[]),
+        ("metal_sheet", &[]),
+        ("metal", &[]),
+        ("dirt", &[]),
+        ("wood", &["ak762", "dmr762", "bolt762"]),
+        ("plastic", &["ak762", "dmr762", "bolt762", "ar556"]),
+        ("flesh", &["ak762", "dmr762", "bolt762", "ar556", "r357"]),
+        (
+            "drywall",
+            &["ar556", "ak762", "smg9", "dmr762", "bolt762", "p9", "r357"],
+        ),
+        (
+            "glass",
+            &[
+                "ar556", "ak762", "smg9", "smg45", "dmr762", "bolt762", "p9", "p45", "r357",
+            ],
+        ),
+        (
+            "carpet",
+            &[
+                "ar556", "ak762", "smg9", "smg45", "dmr762", "bolt762", "p9", "p45", "r357",
+            ],
+        ),
+        ("fabric", &all),
+    ];
+    let centers: [(&str, f32); 13] = [
+        ("concrete", 2.5),
+        ("brick", 4.0),
+        ("drywall", 5.5),
+        ("tile", 7.0),
+        ("wood", 8.5),
+        ("metal_sheet", 10.0),
+        ("metal", 11.5),
+        ("glass", 13.0),
+        ("plastic", 14.5),
+        ("carpet", 16.0),
+        ("fabric", 17.5),
+        ("dirt", 19.0),
+        ("flesh", 20.5),
+    ];
+    let world = world_of("testbox");
+    let surfaces = surfaces();
+    for (surface, want) in expected {
+        let xc = centers
+            .iter()
+            .find(|(s, _)| s == surface)
+            .map(|(_, x)| *x)
+            .unwrap();
+        for id in all {
+            let w = weapons().into_iter().find(|w| w.id == id).unwrap();
+            let mut p = projectile_of(&w, w.muzzle_speed);
+            p.pos = [xc, 1.0, 20.0];
+            p.vel = [0.0, 0.0, w.muzzle_speed as f32];
+            let mut ticks = 0;
+            while p.alive && p.penetrations == 0 && ticks < 30 {
+                step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[], SEED, &surfaces);
+                ticks += 1;
+            }
+            let passed = p.penetrations >= 1;
+            assert_eq!(
+                passed,
+                want.contains(&id),
+                "{surface} / {id}: penetrations {}, pen {}",
+                p.penetrations,
+                p.penetration
+            );
+        }
+    }
+}
+
+/// 5.5: "A door leaf is a wall of 40 mm wood." The closed leaf of door
+/// `b02` in `testbox` (x 29.9..31.1 at z 20) stops what 40 mm wood
+/// stops.
+#[test]
+fn door_leaf_is_a_wood_wall() {
+    let world = world_of("testbox");
+    let surfaces = surfaces();
+    for (id, want) in [
+        ("ak762", true),
+        ("dmr762", true),
+        ("bolt762", true),
+        ("ar556", true),
+        ("r357", true),
+        ("smg9", false),
+        ("sg12", false),
+    ] {
+        let w = weapons().into_iter().find(|w| w.id == id).unwrap();
+        let mut p = projectile_of(&w, w.muzzle_speed);
+        p.pos = [30.5, 1.5, 16.0];
+        p.vel = [0.0, 0.0, w.muzzle_speed as f32];
+        let mut ticks = 0;
+        while p.alive && p.penetrations == 0 && ticks < 30 {
+            step_projectile(&mut p, 1.0 / 64.0, Some(&world), &[], SEED, &surfaces);
+            ticks += 1;
+        }
+        assert_eq!(p.penetrations >= 1, want, "{id} through the leaf");
+    }
 }
