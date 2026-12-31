@@ -21,15 +21,9 @@ pub const USE_CONE_DEG: f32 = 40.0;
 /// Leaf thickness in metres (12.1 "Door leaf").
 pub const LEAF_THICK_M: f32 = 0.04;
 
-/// The replicated state of one door (SPEC.md 3.3, mode R).
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct DoorState {
-    /// True once the door is open or opening.
-    pub open: bool,
-    /// Sign of the swing around the hinge, chosen away from the user
-    /// (12.1 "opens 100° away from the user").
-    pub dir: i8,
-}
+/// The replicated state of one door (SPEC.md 3.3, mode R), defined in
+/// `ufg_core::state` so `ufg_net` can register it.
+pub use ufg_core::state::DoorState;
 
 /// Server-side runtime of one door: the replicated state plus the
 /// tick counter of the current movement (SPEC.md 12.1 "Moving leaf").

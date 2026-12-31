@@ -12,7 +12,7 @@ Crate: `ufg_net`. Library: `lightyear` 0.31. Tasks: `NET-*`.
 | Shooting | Server-side projectiles with lag compensation |
 | Transport | UDP with netcode.io encryption, one transport for all situations |
 | Default port | 27500 UDP |
-| Protocol ID | First 8 bytes of `blake3("ufg" ‖ crate version ‖ PROTOCOL_REV)`. `PROTOCOL_REV: u32` increases with every change in this chapter's types. |
+| Protocol ID | First 8 bytes of `blake3("ufg" ‖ crate version ‖ PROTOCOL_REV)`. `PROTOCOL_REV: u32` increases with every change in this chapter's types; it is hashed in little-endian. |
 
 ## 3.2 Input
 

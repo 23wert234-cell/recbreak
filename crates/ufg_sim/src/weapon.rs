@@ -9,12 +9,13 @@
 //! `(state, input, tick, inventory, data)`.
 #![forbid(unsafe_code)]
 
+use bevy::ecs::component::Component;
 use ufg_core::data::{AllData, Weapon};
 
 use crate::inventory::{Inventory, SimError, reload};
 
 /// The action of a weapon (5.3, u8 in this order).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     Ready,
     Firing,
@@ -29,7 +30,7 @@ pub enum Action {
 }
 
 /// The held item (5.3, u8 in this order).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Held {
     Primary,
     Secondary,
@@ -39,7 +40,7 @@ pub enum Held {
 }
 
 /// The weapon state (5.3 code block, copied value for value).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WeaponState {
     pub held: Held,
     pub action: Action,

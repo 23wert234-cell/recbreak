@@ -9939,6 +9939,7 @@ name = "ufg_core"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
+ "bevy",
  "blake3",
  "libm",
  "postcard",
@@ -9989,9 +9990,12 @@ dependencies = [
 name = "ufg_net"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "bevy",
+ "bevy_replicon",
  "blake3",
  "lightyear",
+ "lightyear_transport",
  "postcard",
  "ron",
  "serde",
