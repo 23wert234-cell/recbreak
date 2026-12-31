@@ -6,10 +6,13 @@
 pub mod range;
 
 use bevy::prelude::*;
+use ufg_core::data::AllData;
 use ufg_core::data::layout::Layout;
 use ufg_core::input::Buttons;
 use ufg_map::surface_of;
-use ufg_sim::inventory::{GRENADE_NONE, PRIMARY_CLASSES, SIGHT_DOT, gun_at_spawn};
+use ufg_sim::inventory::{
+    GRENADE_NONE, PRIMARY_CLASSES, SIGHT_DOT, SIGHT_IRON, SIGHT_SCOPE, gun_at_spawn,
+};
 use ufg_sim::movement::camera_position;
 use ufg_sim::plugin::{ActiveInput, MatchSim, forward_of};
 use ufg_sim::projectile::Hit;
@@ -170,10 +173,9 @@ pub fn range_targets(
     let in_pit = sim
         .grenade_bursts
         .iter()
-        .any(|p| p[0] <= 5.2 && p[2] >= 8.0 && p[2] <= 12.2);
+        .any(|b| b.pos[0] <= 5.2 && b.pos[2] >= 8.0 && b.pos[2] <= 12.2);
     if in_pit {
         events.push(TutorialEvent::GrenadePit);
-        sim.grenade_bursts.clear();
     }
     if b.has(Buttons::MELEE) && !state.prev_buttons.has(Buttons::MELEE) {
         let cam = camera_position(
@@ -270,10 +272,31 @@ fn dist2(a: [f32; 3], b: [f32; 3]) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
+/// The sight a rack weapon comes with: the dot where it fits, else the
+/// scope, else the iron sight (5.1 "Sight choices").
+fn best_sight(weapon: usize, data: &AllData) -> u8 {
+    let has = |name: &str| {
+        data.weapons
+            .get(weapon)
+            .is_some_and(|w| w.sights.iter().any(|s| s.starts_with(name)))
+    };
+    if has("dot") {
+        SIGHT_DOT
+    } else if has("scope") {
+        SIGHT_SCOPE
+    } else {
+        SIGHT_IRON
+    }
+}
+
 /// 12.5: the rack item replaces the primary or secondary weapon by class,
 /// with a full magazine; the spares refill every tick.
 fn take_rack_item(sim: &mut MatchSim, item: &RackItem) {
-    let Ok(gun) = gun_at_spawn(item.weapon_index as u8, SIGHT_DOT, &sim.data) else {
+    let Ok(gun) = gun_at_spawn(
+        item.weapon_index as u8,
+        best_sight(item.weapon_index, &sim.data),
+        &sim.data,
+    ) else {
         return;
     };
     let class = sim

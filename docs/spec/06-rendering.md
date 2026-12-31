@@ -263,6 +263,8 @@ Shape and motion. Sizes in metres, "a → b" over the life time, colours sRGB. "
 
 `xtask placeholders` generates the textures: `particle_soft` (64 × 64, white, opacity `(1 − r)²`), `particle_hard` (white disc), `blob_shadow` (black, opacity `(1 − r²)²`), `bullet_hole_<effect>_<0 to 3>` (64 × 64, dark disc of radius 8 pixels with a random rim, seed = variant), `scope_mask` (1024 × 1024, black outside a circle of 0.46 × height). They are final for 1.0 unless an `ART-*` task replaces them.
 
+The effects of a shot, an impact and a burst are pooled entities in `ufg_render::weapon_view` (no spawn while firing). Door leaves and target plates keep no bullet hole. `bevy_hanabi` replaces them when the quality factor arrives (REN-12).
+
 The setting "Blood" (on, off) removes `blood` and splats.
 
 ## 6.9 Pipeline warm-up

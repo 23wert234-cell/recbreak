@@ -86,6 +86,10 @@ The legs turn towards the body yaw only when the difference exceeds 50° while s
 
 - The same character, graph and clips as third person, without head and neck geometry. The camera position comes from the simulation (4.7), not from the skeleton.
 - Weapon pose in view space: hip position `(0.11, −0.16, −0.34)` m; aiming position puts the chosen sight socket on the camera axis at 0.32 m for rifles and 0.45 m for pistols. Movement between them follows `ads_t` with smoothstep.
+- The weapon points along the barrel direction (4.6) with the predicted aim of the frame, so the sight shows where the next shot goes. Until ART-05 the models are boxes built in `ufg_render::weapon_view`: origin = the bore under the rear sight, sight line 0.04 m above it. They already have hands.
+- Until ART-05 a weapon is drawn with the dot where it fits, else the scope, else the iron sight; the racks of `range` give the same sight.
+- Holster, draw, reload and magazine check lower the weapon until ANI-05.
+- While the scope mask is drawn, the weapon is hidden.
 - Cosmetic weapon motion (position and roll only, never direction): inertia offset up to 12 mm against look speed, step motion 6 mm, roll 2° against strafe, kick back 14 mm per shot returning in 0.09 s. Multiplied by 0.35 while aiming.
 
 ## 7.5 Update rate by distance

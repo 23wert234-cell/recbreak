@@ -62,4 +62,11 @@ If one of these programs is missing and you cannot install it, open an issue wit
 - Label the PR needs-human, explain why, leave it open and take another task that doesn't depend on it. Do this if a check still fails after 3 different fixes, if a person must look, listen or play, or if you need money, an account, a permission or a new licence.
 
 ## When a milestone is finished
+Tests alone do not finish a milestone. First play it yourself, with real key and mouse input (`xdotool`) in the started game, and look at the pictures:
+
+1. Do every step you are about to write into the issue. Take a picture before, during and after each one. What the step promises must be visible in the picture.
+2. For every `pub` function, system or plugin the milestone added, find the place in `bins/ufg/src` or in a plugin the client adds that uses it (`grep -rn`). Something only its own file and its tests use is not finished: connect it to the game first.
+3. A line under "NOT VERIFIED" that says "not wired", "not drawn" or "not seen on screen" means the task is not finished. Fix it before you open the issue.
+4. For everything broken, open a `bug` issue and fix it first (step 3 of the loop).
+
 Open the issue "Milestone N ready to test" with steps to run it and all "NOT VERIFIED" items of its PRs. Then stop. Do not start the next milestone, not even a small part of it. Only I close that issue. When it is closed, the next milestone may start. Milestone 0 is already accepted, it needs no issue.

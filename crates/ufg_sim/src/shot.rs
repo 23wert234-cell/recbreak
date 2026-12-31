@@ -105,11 +105,13 @@ pub fn height_at(w: &Weapon, angle_deg: f64, range: f64) -> f64 {
 /// of sight at 25 m with drag and gravity. Found by bisection on
 /// [`height_at`]; added to the barrel pitch of every shot, aimed or not.
 pub fn zero_angle(w: &Weapon) -> f32 {
+    // The muzzle leaves 0.04 m below the line of sight (4.6), so the
+    // projectile has to climb by that much on its way to 25 m.
     let mut lo = -0.5_f64;
     let mut hi = 0.5_f64;
     for _ in 0..60 {
         let mid = (lo + hi) * 0.5;
-        if height_at(w, mid, 25.0) > 0.0 {
+        if height_at(w, mid, 25.0) > MUZZLE_BELOW_PIVOT_M {
             hi = mid;
         } else {
             lo = mid;
@@ -153,6 +155,34 @@ fn forward_of(yaw_deg: f32, pitch_deg: f32) -> [f32; 3] {
     let y = yaw_deg.to_radians();
     let p = pitch_deg.to_radians();
     [y.sin() * p.cos(), p.sin(), -y.cos() * p.cos()]
+}
+
+/// 4.6: the muzzle sits this far below the pivot line, metres.
+pub const MUZZLE_BELOW_PIVOT_M: f64 = 0.04;
+
+/// 4.6 "Shoulder point", metres: right, up, back of the camera position in
+/// a frame that has only the view yaw.
+const SHOULDER_M: [f32; 3] = [0.16, -0.18, 0.05];
+
+/// 4.6 weapon pivot: `lerp(shoulder point, camera, smoothstep(ads_t))`.
+pub fn weapon_pivot(camera: [f32; 3], view_yaw_deg: f32, ads_t: f32) -> [f32; 3] {
+    let t = ads_t.clamp(0.0, 1.0);
+    let hip = 1.0 - t * t * (3.0 - 2.0 * t);
+    let forward = forward_of(view_yaw_deg, 0.0);
+    let right = forward_of(view_yaw_deg + 90.0, 0.0);
+    [
+        camera[0] + (right[0] * SHOULDER_M[0] - forward[0] * SHOULDER_M[2]) * hip,
+        camera[1] + SHOULDER_M[1] * hip,
+        camera[2] + (right[2] * SHOULDER_M[0] - forward[2] * SHOULDER_M[2]) * hip,
+    ]
+}
+
+/// 4.6 muzzle: pivot + barrel rotation · `(0, −0.04, −muzzle_m)`.
+pub fn muzzle_position(pivot: [f32; 3], barrel_deg: [f32; 2], muzzle_m: f32) -> [f32; 3] {
+    let forward = forward_of(barrel_deg[0], barrel_deg[1]);
+    let up = forward_of(barrel_deg[0], barrel_deg[1] + 90.0);
+    let down = MUZZLE_BELOW_PIVOT_M as f32;
+    std::array::from_fn(|i| pivot[i] + forward[i] * muzzle_m - up[i] * down)
 }
 
 /// 5.4 step 3: the shot direction — the barrel direction plus one cone

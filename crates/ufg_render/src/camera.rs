@@ -13,6 +13,7 @@
 //! (0..1, default 1) and by `lerp(1, ads_motion_multiplier, ads_t)`.
 #![forbid(unsafe_code)]
 
+use crate::viewmodel::Sight;
 use bevy::prelude::*;
 use ufg_core::data::{Camera, Player};
 use ufg_sim::aim::AimState;
@@ -45,6 +46,20 @@ impl Default for CameraSettings {
     }
 }
 
+/// 13.4 "Sensitivity while aiming, scope": the defaults.
+pub const AIMING_SENSITIVITY: f32 = 0.8;
+pub const SCOPE_SENSITIVITY: f32 = 0.5;
+
+/// The mouse sensitivity for the view as it is now (13.4): the setting,
+/// times the aiming or scope factor as far as the weapon is raised.
+pub fn look_sensitivity(settings: &CameraSettings, player: &ViewPlayer) -> f32 {
+    let factor = match player.sight {
+        Some(Sight::Scope4 | Sight::Scope6) => SCOPE_SENSITIVITY,
+        _ => AIMING_SENSITIVITY,
+    };
+    settings.sensitivity * lerp_f(1.0, factor, clamp01(player.ads_t))
+}
+
 /// The parsed `data/player.ron` and `data/camera.ron` the placement uses
 /// (SPEC.md 4.7). Empty until [`super::load_view_data`] fills it.
 #[derive(Resource, Default)]
@@ -64,6 +79,8 @@ pub struct ViewPlayer {
     pub ads_t: f32,
     /// A weapon is in the hands: the mouse moves the barrel first (4.6).
     pub armed: bool,
+    /// The sight of the held gun, for the zoom (6.3).
+    pub sight: Option<Sight>,
     pub dead: bool,
     pub dead_pos: Vec3,
     pub dead_vel: f32,
@@ -76,6 +93,7 @@ impl Default for ViewPlayer {
             aim: AimState::default(),
             ads_t: 0.0,
             armed: false,
+            sight: None,
             dead: false,
             dead_pos: Vec3::ZERO,
             dead_vel: 0.0,
