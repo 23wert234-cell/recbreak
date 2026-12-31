@@ -41,7 +41,7 @@ const SECONDARY_IDS: [&str; 3] = ["p9", "p45", "r357"];
 pub const PRIMARY_CLASSES: [&str; 5] = ["Rifle", "SMG", "Pump shotgun", "Marksman", "Bolt action"];
 
 /// A chosen loadout (5.2). Change is applied at the next spawn.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Loadout {
     pub primary: u8,
     pub primary_sight: u8,
@@ -62,7 +62,7 @@ pub fn default_loadout() -> Loadout {
 }
 
 /// One weapon of the inventory (5.3 code block, copied value for value).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Gun {
     pub weapon: u8,
     pub sight: u8,
@@ -73,7 +73,16 @@ pub struct Gun {
 }
 
 /// The whole inventory (5.3 code block).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(
+    bevy::ecs::component::Component,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Inventory {
     pub guns: [Gun; 2],
     pub grenades: [u8; 2],

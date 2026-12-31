@@ -47,6 +47,8 @@ lightyear = { version = "=0.31.0", default-features = false, features = [
     "udp",
 ] }
 lightyear_netcode = { version = "=0.31.0", default-features = false, features = ["std"] }
+lightyear_transport = { version = "=0.31.0", default-features = false, features = ["std"] }
+bevy_replicon = "=0.45.11"
 bevy_landmass = { version = "=0.13.0", default-features = false }
 bevy_seedling = { version = "=0.9.0", features = ["default", "hrtf", "effects"] }
 bevy_hanabi = { version = "=0.20.0", default-features = false, features = ["3d"] }

@@ -8,12 +8,15 @@ publish = false
 workspace = true
 
 [dependencies]
+arrayvec = { workspace = true }
 ufg_core = { workspace = true }
 ufg_map = { workspace = true }
 ufg_sim = { workspace = true }
 ufg_modes = { workspace = true }
 bevy = { workspace = true }
+bevy_replicon = { workspace = true }
 lightyear = { workspace = true }
+lightyear_transport = { workspace = true }
 blake3 = { workspace = true }
 serde = { workspace = true }
 ron = { workspace = true }

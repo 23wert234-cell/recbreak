@@ -5,6 +5,42 @@
 
 pub mod range;
 
+/// The mode identity (10.1, 10.4 table, 12.5, 11).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModeId {
+    Tdm,
+    Ffa,
+    Gun,
+    Bomb,
+    Range,
+    Zombies,
+}
+
+/// A mode event (10.1 code block), sent to clients as the `ModeEvent`
+/// message (3.6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum ModeEvent {
+    PhaseChanged,
+    RoundWon { team: u8 },
+    BombPickedUp { slot: u8 },
+    BombDropped,
+    PlantStarted { slot: u8 },
+    Planted { site: u8 },
+    DefuseStarted { slot: u8 },
+    Defused { slot: u8 },
+    Exploded,
+    GunLevel { slot: u8, level: u8 },
+    ZombieRound { round: u16 },
+    Points { slot: u8, change: i16 },
+    Purchased { slot: u8, object: u8 },
+    Denied { slot: u8 },
+    PowerOn,
+    PlayerDown { slot: u8 },
+    Revived { slot: u8 },
+    Board { entry: u8, boards: u8 },
+}
+
 use bevy::prelude::*;
 use ufg_core::data::AllData;
 use ufg_core::data::layout::Layout;

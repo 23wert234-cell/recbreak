@@ -1,2 +1,6 @@
-//! ufg_net — protocol registration, client and server network plugins, lag history (SPEC.md 1.1). Empty shell until its first task lands.
+//! ufg_net — protocol registration, client and server network plugins, lag history (SPEC.md 1.1).
 #![forbid(unsafe_code)]
+
+pub mod channels;
+pub mod messages;
+pub mod protocol;

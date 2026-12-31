@@ -14,7 +14,16 @@ pub const OMEGA: f64 = 18.0;
 
 /// 5.4 RecoilState: angle `x` and rate `v` for pitch and yaw. `x` in
 /// 1/1024 degree, `v` in 1/16 degree per second.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(
+    bevy::ecs::component::Component,
+    Clone,
+    Copy,
+    PartialEq,
+    Debug,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct RecoilState {
     pub x: [i16; 2],
     pub v: [i16; 2],

@@ -4,8 +4,22 @@
 
 /// Bit flags, level state, not edges (3.2). Bits in spec order from
 /// bit 0.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    bevy::reflect::Reflect,
+)]
 pub struct Buttons(pub u16);
+
+impl bevy::ecs::entity::MapEntities for Buttons {
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _entity_mapper: &mut E) {}
+}
 
 impl Buttons {
     pub const FIRE: u16 = 1 << 0;
@@ -40,7 +54,17 @@ impl Buttons {
 /// positive; `look_dx`/`look_dy` in units of 0.005 degrees, right and
 /// up positive; `select` 0 none, 1 primary, 2 secondary, 3 knife,
 /// 4 grenade A, 5 grenade B.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    bevy::reflect::Reflect,
+)]
 pub struct PlayerInput {
     pub move_x: i8,
     pub move_y: i8,
@@ -48,6 +72,10 @@ pub struct PlayerInput {
     pub look_dy: i16,
     pub buttons: Buttons,
     pub select: u8,
+}
+
+impl bevy::ecs::entity::MapEntities for PlayerInput {
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _entity_mapper: &mut E) {}
 }
 
 impl PlayerInput {
