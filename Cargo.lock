@@ -10033,8 +10033,8 @@ name = "ufg_server"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "directories",
- "mimalloc",
+ "lightyear",
+ "lightyear_core",
  "postcard",
  "ron",
  "serde",
@@ -10042,13 +10042,11 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
- "ufg_ai",
  "ufg_core",
  "ufg_map",
  "ufg_modes",
  "ufg_net",
  "ufg_sim",
- "ureq",
 ]
 
 [[package]]

@@ -12,12 +12,10 @@ ufg_core = { workspace = true }
 ufg_map = { workspace = true }
 ufg_sim = { workspace = true }
 ufg_modes = { workspace = true }
-ufg_ai = { workspace = true }
 ufg_net = { workspace = true }
+lightyear = { workspace = true }
+lightyear_core = { workspace = true }
 bevy = { workspace = true }
-mimalloc = { workspace = true }
-directories = { workspace = true }
-ureq = { workspace = true }
 serde = { workspace = true }
 ron = { workspace = true }
 postcard = { workspace = true }
