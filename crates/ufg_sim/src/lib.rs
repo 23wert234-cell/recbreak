@@ -12,4 +12,5 @@ pub mod movement;
 pub mod plugin;
 pub mod projectile;
 pub mod shot;
+pub mod stress;
 pub mod weapon;
