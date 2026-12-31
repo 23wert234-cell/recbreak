@@ -10021,6 +10021,7 @@ dependencies = [
  "ufg_core",
  "ufg_map",
  "ufg_sim",
+ "ufg_testkit",
 ]
 
 [[package]]

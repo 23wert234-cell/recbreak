@@ -23,6 +23,7 @@ use ufg_core::data::{CAMERA_RON, PLAYER_RON, Section, parse_file};
 use ufg_sim::aim::{step_aim, step_look};
 
 pub mod camera;
+pub mod effects;
 pub mod lens;
 pub mod testscene;
 pub mod viewmodel;
