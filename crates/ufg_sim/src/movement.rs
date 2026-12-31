@@ -1570,6 +1570,29 @@ pub fn cast_ray(world: &World, pos: [f32; 3], delta: [f32; 3]) -> Option<RayHit>
     })
 }
 
+/// 5.8: a sphere of `radius` swept from `pos` along `delta` against the
+/// colliders the filter passes, with `World` and `Door`. The hit is the
+/// surface contact (target distance 0).
+pub fn cast_sphere(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f32) -> Option<RayHit> {
+    let cast = Cast {
+        pos,
+        height: 2.0 * radius,
+        radius,
+        delta,
+        target: 0.0,
+        min_normal_y: -1e9,
+        skip_parallel: false,
+        layer_filter: LayerFilter::WorldAndDoors,
+    };
+    let hit = cast_nearest(world, &cast)?;
+    Some(RayHit {
+        fraction: hit.toi,
+        normal: hit.normal,
+        surface: hit.surface,
+        id: hit.id,
+    })
+}
+
 /// 5.5 step 1: one wall behind the entry of a ray. Every solid on the
 /// ray within 0.6 m behind the entry that touches or overlaps the
 /// previous one (gap below 1 mm) counts as part of the same wall; the
