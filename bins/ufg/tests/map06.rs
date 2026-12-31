@@ -19,12 +19,22 @@ use ufg_sim::plugin::MatchSim;
 use ufg_testkit::headless::{build_headless_app, run_fixed_updates};
 
 fn cooked_dir() -> std::path::PathBuf {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cooked");
-    assert!(
-        dir.join("maps/range/map.bin").is_file(),
-        "run the cooker for `range` first"
-    );
-    dir
+    // Cook `range` once per test process (the CI job cooks only depot).
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let out = std::env::temp_dir().join(format!("ufg-map06-{}", std::process::id()));
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        ufg_cook::cook::run(
+            &ufg_cook::cook::Kind::Map,
+            Some("range"),
+            &ufg_cook::cook::Quality::Draft,
+            &data,
+            &out,
+        )
+        .expect("cook range");
+        out
+    })
+    .clone()
 }
 
 fn headless_with_assets() -> App {
