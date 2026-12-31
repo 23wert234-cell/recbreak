@@ -104,8 +104,9 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// The nearest hit of the segment `p0→p1` against one body's capsules,
-/// the point of the hit on the projectile segment.
-fn hit_capsules(p0: [f64; 3], p1: [f64; 3], capsules: &[Capsule]) -> Option<(usize, f64)> {
+/// the point of the hit on the projectile segment. Shared with the
+/// melee cast (5.9), which widens the capsules by the sphere radius.
+pub fn hit_capsules(p0: [f64; 3], p1: [f64; 3], capsules: &[Capsule]) -> Option<(usize, f64)> {
     let mut best: Option<(usize, f64)> = None;
     for (i, c) in capsules.iter().enumerate() {
         let a = [c.a[0], c.a[1], c.a[2]];
