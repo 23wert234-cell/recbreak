@@ -1519,6 +1519,33 @@ fn cast_sphere_fraction(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f
 /// `delta`, against `World` and `Door` only. `delta` is the whole
 /// weapon length; the result is the distance until the first contact,
 /// or the full length when nothing blocks.
+/// 5.5 step 2: a ray cast against `World` and `Door`. The nearest hit:
+/// the fraction along `delta`, the normal and the collider ID.
+pub struct RayHit {
+    pub fraction: f32,
+    pub normal: [f32; 3],
+    pub id: Option<String>,
+}
+
+pub fn cast_ray(world: &World, pos: [f32; 3], delta: [f32; 3]) -> Option<RayHit> {
+    let cast = Cast {
+        pos,
+        height: 0.02,
+        radius: 0.01,
+        delta,
+        target: 1.0,
+        min_normal_y: -1e9,
+        skip_parallel: false,
+        layer_filter: LayerFilter::WorldAndDoors,
+    };
+    let hit = cast_nearest(world, &cast)?;
+    Some(RayHit {
+        fraction: hit.toi,
+        normal: hit.normal,
+        id: hit.id,
+    })
+}
+
 pub fn free_length_world_and_doors(
     world: &World,
     pos: [f32; 3],
