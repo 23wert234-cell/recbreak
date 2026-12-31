@@ -25,6 +25,7 @@ use ufg_sim::aim::{step_aim, step_look};
 pub mod camera;
 pub mod lens;
 pub mod testscene;
+pub mod viewmodel;
 pub mod visibility;
 
 pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
