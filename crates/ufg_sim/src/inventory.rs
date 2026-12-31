@@ -38,7 +38,7 @@ const SECONDARY_IDS: [&str; 3] = ["p9", "p45", "r357"];
 
 /// Weapon classes a primary may belong to (5.2: "Any rifle, SMG, shotgun,
 /// marksman or bolt weapon").
-const PRIMARY_CLASSES: [&str; 5] = ["Rifle", "SMG", "Pump shotgun", "Marksman", "Bolt action"];
+pub const PRIMARY_CLASSES: [&str; 5] = ["Rifle", "SMG", "Pump shotgun", "Marksman", "Bolt action"];
 
 /// A chosen loadout (5.2). Change is applied at the next spawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -138,7 +138,7 @@ fn spare_entry(index: u8, w: &Weapon, slot: usize) -> u8 {
 
 /// One gun of a fresh spawn: full magazine in hand, chamber loaded, every
 /// spare full (5.2 availability, 11-zombies: "full spare magazines").
-fn gun_at_spawn(index: u8, sight: u8, data: &AllData) -> Result<Gun, SimError> {
+pub fn gun_at_spawn(index: u8, sight: u8, data: &AllData) -> Result<Gun, SimError> {
     let w = weapon_of(data, index)?;
     let capacity = u8::try_from(w.magazine).map_err(|_| SimError::BadWeapon(index))?;
     let mut spare = [0_u8; 6];

@@ -320,6 +320,24 @@ impl World {
         }
         false
     }
+
+    /// MAP-06 (12.5): adds one axis-aligned box collider with a surface
+    /// and an id — the upright metal plate of a standing target, for
+    /// example. The mode owns the lifecycle of these colliders.
+    pub fn add_box(&mut self, min: [f32; 3], max: [f32; 3], surface: u8, id: Option<String>) {
+        let mut c = box_collider(min, max);
+        c.surface = surface;
+        c.id = id;
+        self.colliders.push(c);
+    }
+
+    /// MAP-06 (12.5): removes the collider with this id. True when one
+    /// was found.
+    pub fn remove_box(&mut self, id: &str) -> bool {
+        let before = self.colliders.len();
+        self.colliders.retain(|c| c.id.as_deref() != Some(id));
+        self.colliders.len() < before
+    }
 }
 
 /// One collider from one map solid (SPEC.md 2.4). The `id` stays `None`
