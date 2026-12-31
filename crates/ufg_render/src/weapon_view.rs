@@ -1081,7 +1081,14 @@ fn place_view_weapon(
         along.z -= 0.28 * (progress.clamp(0.0, 1.0) * std::f32::consts::PI).sin();
     }
     let at = eye.translation + eye.rotation * offset + barrel * along;
-    let turned = barrel * Quat::from_rotation_x((-40.0 * low).to_radians());
+    // 4.6: the weapon near the wall moves back along the barrel by the
+    // blocked length and tilts up while it is over the limit.
+    let retracted = sim.wall.retracted_m;
+    let tilt = (sim.cfg.free_aim.wall_tilt_deg as f32) * sim.wall.tilt_t;
+    let at = at + barrel * Vec3::Z * retracted;
+    let turned = barrel
+        * Quat::from_rotation_x((-40.0 * low).to_radians())
+        * Quat::from_rotation_x(tilt.to_radians());
 
     fx.barrel = barrel;
     fx.muzzle = at + turned * Vec3::NEG_Z * gun.map_or(0.0, muzzle_ahead_m);

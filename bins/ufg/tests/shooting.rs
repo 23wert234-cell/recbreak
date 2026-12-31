@@ -307,7 +307,8 @@ fn every_rack_weapon_has_a_sight_that_fits() {
     for i in 0..10usize {
         {
             let mut s = a.world_mut().resource_mut::<MatchSim>();
-            s.player.pos = [0.6, 0.05, 1.0 + i as f32 / 3.0];
+            // 1.0 m: within 1.2 m of the rack, the wall check stays free.
+            s.player.pos = [1.0, 0.05, 1.0 + i as f32 / 3.0];
             s.player.vel = [0.0; 3];
             s.aim.view_yaw_deg = 270.0;
             s.aim.view_pitch_deg = -30.0;
@@ -419,4 +420,135 @@ fn every_grenade_has_only_its_own_effect() {
     assert_eq!(grenade_at_the_feet(0), (0.0, false), "frag");
     assert_eq!(grenade_at_the_feet(1), (100.0, true), "flash");
     assert_eq!(grenade_at_the_feet(2), (100.0, false), "smoke");
+}
+
+/// 4.6 and 5.3 `Blocked`: 0.3 m in front of the west wall, facing it, the
+/// weapon cannot fire and the state is `Blocked`; turned away it fires.
+#[test]
+fn the_weapon_near_a_wall_blocks_and_unblocks() {
+    let mut a = range();
+    {
+        let mut s = a.world_mut().resource_mut::<MatchSim>();
+        s.player.pos = [0.3, 0.02, 10.0];
+        s.aim.view_yaw_deg = 270.0; // the west wall at x = 0
+        s.aim.off_yaw_deg = 0.0;
+        s.aim.off_pitch_deg = 0.0;
+    }
+    run(&mut a, 2);
+    let before = sim(&a).weapon.shots;
+    mouse(&mut a, MouseButton::Left, true);
+    run(&mut a, 64);
+    let s = sim(&a);
+    assert_eq!(s.weapon.shots, before, "fired into the wall");
+    assert_eq!(s.weapon.action, Action::Blocked);
+    // 4.6: the drawn weapon moves back from the wall.
+    let eye = a
+        .world_mut()
+        .query_filtered::<&Transform, With<WorldCamera>>()
+        .single(a.world())
+        .copied()
+        .unwrap();
+    let mut q = a.world_mut().query::<(&Name, &Transform)>();
+    let at_wall = q
+        .iter(a.world())
+        .find(|(n, _)| n.as_str() == "view_0")
+        .map(|(_, t)| t.translation.distance(eye.translation))
+        .unwrap();
+    // Turned away from the wall it fires again.
+    {
+        let mut s = a.world_mut().resource_mut::<MatchSim>();
+        s.aim.view_yaw_deg = 90.0;
+        s.aim.off_yaw_deg = 0.0;
+        s.aim.off_pitch_deg = 0.0;
+    }
+    run(&mut a, 64);
+    let s = sim(&a);
+    assert!(
+        s.weapon.shots > before,
+        "{} shots, want more than {before}",
+        s.weapon.shots
+    );
+    assert_ne!(s.weapon.action, Action::Blocked);
+    let eye = a
+        .world_mut()
+        .query_filtered::<&Transform, With<WorldCamera>>()
+        .single(a.world())
+        .copied()
+        .unwrap();
+    let mut q = a.world_mut().query::<(&Name, &Transform)>();
+    let free = q
+        .iter(a.world())
+        .find(|(n, _)| n.as_str() == "view_0")
+        .map(|(_, t)| t.translation.distance(eye.translation))
+        .unwrap();
+    assert!(
+        free - at_wall > 0.15,
+        "the drawn gun moved {:.3} m, want more than 0.15",
+        free - at_wall
+    );
+}
+
+/// 5.3 Stress: a frag that bursts 5 m away raises the stress to
+/// `0.6 · (1 − 5/15)`, and it falls by 0.12 per second. The panel between
+/// the burst and the player keeps the frag damage out.
+#[test]
+fn a_frag_five_metres_away_raises_the_stress_and_it_decays() {
+    let mut a = range();
+    {
+        let mut s = a.world_mut().resource_mut::<MatchSim>();
+        s.player.pos = [2.0, 0.02, 18.5];
+        s.grenades.push(ufg_sim::grenade::Grenade {
+            kind: ufg_sim::grenade::FRAG,
+            pos: [2.0, 0.5, 23.5],
+            vel: [0.0; 3],
+            fuse_ticks: 4,
+            elapsed: 0,
+            alive: true,
+            at_rest: false,
+        });
+    }
+    let mut burst = None;
+    for _ in 0..20 {
+        a.update();
+        if let Some(b) = sim(&a).grenade_bursts.first() {
+            burst = Some(b.clone());
+            break;
+        }
+    }
+    let b = burst.expect("the frag bursts");
+    let s = sim(&a);
+    let p = s.player.pos;
+    let d =
+        ((b.pos[0] - p[0]).powi(2) + (b.pos[1] - p[1]).powi(2) + (b.pos[2] - p[2]).powi(2)).sqrt();
+    assert!((d - 5.0).abs() < 0.6, "the burst is at {d} m, want 5 m");
+    let want = 0.6 * (1.0 - d / 15.0);
+    assert!(
+        (s.stress.value - want).abs() < 0.02,
+        "stress {:?}, want {want}",
+        s.stress
+    );
+    assert_eq!(s.health[0].hp, 100.0, "the panel takes the damage");
+    let before = s.stress.value;
+    run(&mut a, 64);
+    let after = sim(&a).stress.value;
+    assert!(
+        (before - after - 0.12).abs() < 0.02,
+        "stress {before} -> {after}, want a fall of 0.12"
+    );
+}
+
+/// 5.3 Stress: a reload started at stress 0.50 is the hurried variant.
+#[test]
+fn a_reload_at_stress_fifty_is_hurried() {
+    let mut a = range();
+    {
+        let mut s = a.world_mut().resource_mut::<MatchSim>();
+        s.stress.value = 0.50;
+        s.inv.guns[0].magazine = 20;
+    }
+    tap(&mut a, KeyCode::KeyR);
+    run(&mut a, 4);
+    let s = sim(&a);
+    assert_eq!(s.weapon.action, Action::Reloading, "{:?}", s.weapon);
+    assert_eq!(s.weapon.reload_factor, 1);
 }

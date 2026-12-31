@@ -19,11 +19,14 @@ use ufg_core::input::{Buttons, PlayerInput};
 use ufg_core::rng;
 use ufg_map::mapbin::MapBin;
 
-use crate::aim::{AimState, SwayInput, barrel_dir_deg, step_aim, step_look, sway_deg};
+use crate::aim::{
+    AimState, SwayInput, WallRetraction, barrel_dir_deg, shoulder_point, step_aim, step_look,
+    sway_deg, wall_retraction,
+};
 use crate::dmg::{Health, apply_damage, is_dead, regen, shot_damage, zone_factor};
 use crate::doors::{Body, DoorSim, side_of, step_door, use_door};
 use crate::grenade::{
-    Grenade, GrenadeBody, GrenadeBurst, SmokeCloud, flash_effects, frag_damage, step_grenade,
+    FRAG, Grenade, GrenadeBody, GrenadeBurst, SmokeCloud, flash_effects, frag_damage, step_grenade,
     step_smoke, throw_grenade,
 };
 use crate::hitbox::body_hitboxes;
@@ -37,6 +40,7 @@ use crate::shot::{
     RecoilState, apply_shot, cone_offsets, kick_multiplier, muzzle_position, shot_direction,
     shot_origin, step_recoil, weapon_pivot, zero_angles,
 };
+use crate::stress::Stress;
 use crate::weapon::{Action, Held, WeaponInput, WeaponState, new_state, step_weapon};
 
 /// The simulation role (SPEC.md 1.7).
@@ -152,6 +156,11 @@ pub struct MatchSim {
     pub last_gun: Held,
     /// 5.8 flash: strength and the end tick of the effect on slot 0.
     pub flash: Option<(f32, u32)>,
+    /// 4.6 weapon near walls: the wall check of the last tick, with the
+    /// tilt carried between ticks (`tilt_t`).
+    pub wall: WallRetraction,
+    /// 5.3 Stress: the stress value of slot 0.
+    pub stress: Stress,
 }
 
 impl MatchSim {
@@ -211,6 +220,11 @@ impl MatchSim {
             died_at: [None; 2],
             last_gun: Held::Primary,
             flash: None,
+            wall: WallRetraction {
+                can_fire: true,
+                ..WallRetraction::default()
+            },
+            stress: Stress::new(),
         }
     }
 
@@ -228,7 +242,7 @@ impl MatchSim {
                 stance_t: self.player.stance_t,
                 speed_m_s: (vel[0] * vel[0] + vel[2] * vel[2]).sqrt(),
                 stamina: self.player.stamina,
-                stress: 0.0,
+                stress: self.stress.value,
             },
             &self.cfg,
         );
@@ -455,6 +469,60 @@ pub fn weapon_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
     let fire_press = b.has(Buttons::FIRE) && !prev.has(Buttons::FIRE);
     let knife_stab =
         fire_press && sim.weapon.held == Held::Knife && sim.weapon.action == Action::Ready;
+    // 4.2: the weapon is in hand when a gun is held and not put away.
+    let in_hand = matches!(sim.weapon.held, Held::Primary | Held::Secondary)
+        && !matches!(sim.weapon.action, Action::Holster | Action::Draw);
+    // 4.6 weapon near walls: the sphere cast of this tick, before the
+    // weapon state machine sees the block; the tilt carries over.
+    if in_hand {
+        let muzzle_m = match sim.weapon.held {
+            Held::Primary => sim
+                .data
+                .weapons
+                .get(usize::from(sim.inv.guns[0].weapon))
+                .map(|w| w.muzzle_m as f32),
+            _ => sim
+                .data
+                .weapons
+                .get(usize::from(sim.inv.guns[1].weapon))
+                .map(|w| w.muzzle_m as f32),
+        };
+        match muzzle_m {
+            Some(muzzle_m) => {
+                let camera = camera_position(
+                    sim.player.pos,
+                    sim.player.stance_t,
+                    sim.aim.view_yaw_deg,
+                    sim.player.lean,
+                    &sim.cfg,
+                );
+                let shoulder = shoulder_point(camera, sim.aim.view_yaw_deg);
+                let barrel = sim.barrel_deg(&sim.aim);
+                sim.wall = wall_retraction(
+                    shoulder,
+                    barrel,
+                    muzzle_m,
+                    &sim.world,
+                    &sim.cfg,
+                    sim.wall.tilt_t,
+                    TICK_S,
+                );
+            }
+            None => {
+                sim.wall = WallRetraction {
+                    can_fire: true,
+                    ..Default::default()
+                }
+            }
+        }
+    } else {
+        sim.wall = WallRetraction {
+            can_fire: true,
+            ..Default::default()
+        };
+    }
+    // 5.3 Stress: the value falls by 0.12 per second, once per tick.
+    sim.stress.decay(1);
     let input = WeaponInput {
         fire: b.has(Buttons::FIRE),
         fire_press,
@@ -467,8 +535,8 @@ pub fn weapon_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
         fire_mode_press: b.has(Buttons::FIRE_MODE) && !prev.has(Buttons::FIRE_MODE),
         select,
         sprint_press: b.has(Buttons::SPRINT) && !prev.has(Buttons::SPRINT),
-        blocked: false,
-        stress: 0.0,
+        blocked: in_hand && !sim.wall.can_fire,
+        stress: sim.stress.value,
     };
     let shots_before = sim.weapon.shots;
     let _ = step_weapon(&mut sim.weapon, &input, sim.tick, &mut sim.inv, &sim.data);
@@ -477,9 +545,6 @@ pub fn weapon_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
     }
     grenade_throw(sim, b);
     melee_hit(sim);
-    // 4.2: the ADS ramp over `aim_time`; the weapon must be in hand.
-    let in_hand = matches!(sim.weapon.held, Held::Primary | Held::Secondary)
-        && !matches!(sim.weapon.action, Action::Holster | Action::Draw);
     sim.armed = in_hand;
     let aim_time = match sim.weapon.held {
         Held::Primary => sim
@@ -547,8 +612,16 @@ fn fire_shot(sim: &mut MatchSim) {
     // view + offset + sway + recoil, plus the zero angle (5.4).
     let gun_dir = sim.barrel_deg(&sim.aim);
     let pivot = weapon_pivot(camera, sim.aim.view_yaw_deg, sim.ads_t);
-    let muzzle = muzzle_position(pivot, gun_dir, w.muzzle_m as f32);
     let barrel = [gun_dir[0], gun_dir[1] + sim.zeros[gun.weapon as usize]];
+    // 4.6: the muzzle moves back along the barrel by the blocked length.
+    let mut muzzle = muzzle_position(pivot, gun_dir, w.muzzle_m as f32);
+    let retract = sim.wall.retracted_m;
+    if retract > 0.0 {
+        let back = forward_of(barrel[0], barrel[1]);
+        for i in 0..3 {
+            muzzle[i] -= back[i] * retract;
+        }
+    }
     let origin = shot_origin(camera, muzzle, &sim.world);
     let speed = w.muzzle_speed as f32;
     for offset in offsets {
@@ -730,6 +803,12 @@ pub fn sandbox_set(mut sim: ResMut<MatchSim>) {
     sim.recoil = RecoilState::default();
     sim.ads_t = 0.0;
     sim.flash = None;
+    // 5.3 Stress: the stress falls away when the player returns.
+    sim.stress = Stress::new();
+    sim.wall = WallRetraction {
+        can_fire: true,
+        ..Default::default()
+    };
     sim.dead = false;
 }
 
@@ -751,6 +830,14 @@ pub fn projectile_set(mut sim: ResMut<MatchSim>) {
     sim.grenades.retain(|g| g.alive);
     step_smoke(&mut sim.clouds);
     for b in &bursts {
+        // 5.3 Stress: an explosion raises the stress of slot 0 by
+        // `0.6 · sat(1 − distance / 15 m)` from the burst.
+        if b.kind == FRAG {
+            let dx = b.pos[0] - sim.player.pos[0];
+            let dy = b.pos[1] - sim.player.pos[1];
+            let dz = b.pos[2] - sim.player.pos[2];
+            sim.stress.explosion((dx * dx + dy * dy + dz * dz).sqrt());
+        }
         let mut bodies: Vec<GrenadeBody> = Vec::new();
         bodies.push(GrenadeBody {
             slot: 0,
@@ -771,8 +858,13 @@ pub fn projectile_set(mut sim: ResMut<MatchSim>) {
         // 5.7 friendly fire: the thrower always takes damage; on this
         // map only two bodies exist and both throw, so 1.0 stands in.
         for d in frag_damage(b, &bodies, &sim.world, &sim.data.hitboxes, 0, 1.0) {
+            let before = sim.health[d.slot as usize].hp;
             sim.health[d.slot as usize] =
                 apply_damage(&sim.health[d.slot as usize], d.damage, sim.tick);
+            // 5.3 Stress: slot 0 taking damage raises the stress.
+            if d.slot == 0 && sim.health[0].hp < before {
+                sim.stress.took_damage();
+            }
         }
         for f in flash_effects(b, &bodies, &sim.world) {
             if f.slot == 0 {
