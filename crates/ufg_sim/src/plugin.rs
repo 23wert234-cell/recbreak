@@ -3,9 +3,8 @@
 //! adds all sets, `SimRole::Client` only the predicted sets for the own
 //! player, `SimRole::Sandbox` adds all sets inside the client App (1.14).
 //!
-//! The sets that exist from CORE-09 are Input, Gate, Move and Aim. The
-//! sets Weapon, Projectiles, Damage, Mode, Ai and History arrive with the
-//! M2 tasks and extend the chain then.
+//! The sets Input, Gate, Move, Aim, Weapon and Projectiles exist from
+//! M2. The sets Damage, Mode, Ai and History extend the chain further.
 #![forbid(unsafe_code)]
 
 use bevy::ecs::message::Message;
@@ -15,15 +14,29 @@ use bevy::prelude::*;
 /// because `PlayerInput` lives in `ufg_core`, which has no Bevy.
 #[derive(Message)]
 pub struct PlayerInputMessage(pub PlayerInput);
-use ufg_core::data::Player;
+use ufg_core::data::{AllData, Player};
 use ufg_core::input::{Buttons, PlayerInput};
+use ufg_core::rng;
 use ufg_map::mapbin::MapBin;
 
 use crate::aim::{AimState, step_aim, step_look};
+use crate::dmg::{Health, apply_damage, is_dead, shot_damage, zone_factor};
 use crate::doors::{Body, DoorSim, side_of, step_door, use_door};
+use crate::grenade::{
+    Grenade, GrenadeBody, GrenadeBurst, SmokeCloud, flash_effects, frag_damage, step_grenade,
+    step_smoke, throw_grenade,
+};
+use crate::hitbox::body_hitboxes;
+use crate::inventory::{GRENADE_NONE, GRENADE_SMOKE, Inventory};
 use crate::movement::{
     MotorState, MoveInput, World, camera_position, capsule_height, step_lean, step_move,
 };
+use crate::projectile::{BodyHitboxes, Hit, Projectile, spawn_projectile, step_projectile};
+use crate::shot::{
+    RecoilState, apply_shot, cone_offsets, kick_multiplier, shot_direction, shot_origin,
+    step_recoil, zero_angles,
+};
+use crate::weapon::{Action, Held, WeaponInput, WeaponState, new_state, step_weapon};
 
 /// The simulation role (SPEC.md 1.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +60,15 @@ impl Plugin for SimPlugin {
         // remaining sets join the chain with the M2 tasks.
         app.add_systems(
             FixedUpdate,
-            (input_set, gate_set, move_set, aim_set).chain(),
+            (
+                input_set,
+                gate_set,
+                move_set,
+                aim_set,
+                weapon_set,
+                projectile_set,
+            )
+                .chain(),
         );
     }
 }
@@ -76,15 +97,51 @@ pub struct MatchSim {
     pub aim: AimState,
     /// The aim yaw of the dummy: the spawn yaw of its spawn point.
     pub dummy_yaw_deg: f32,
-    /// 4.2 aiming factor; no weapon yet, so always 0.
+    /// 4.2 aiming factor.
     pub ads_t: f32,
     /// A weapon is in the hands: the mouse moves the barrel first (4.6).
-    /// Always false until WPN-01.
     pub armed: bool,
-    /// Gate: zero movement and fire while dead (1.7). Damage arrives in M2.
+    /// Gate: zero movement and fire while dead (1.7).
     pub dead: bool,
     /// 13.7 `noclip` (PLR-02): the own Body flies without collision.
     pub noclip: bool,
+    /// The data of the match: weapons, hitboxes, surfaces (1.14).
+    pub data: AllData,
+    /// 5.2: the carried guns and grenades.
+    pub inv: Inventory,
+    /// 5.3: the weapon state machine.
+    pub weapon: WeaponState,
+    /// The buttons of the previous tick, for the press edges (5.3).
+    pub weapon_prev: Buttons,
+    /// 5.5: projectiles in flight.
+    pub projectiles: Vec<Projectile>,
+    /// 5.8: grenades in flight.
+    pub grenades: Vec<Grenade>,
+    /// 5.8: smoke clouds in the world.
+    pub clouds: Vec<SmokeCloud>,
+    /// The positions of this tick's grenade bursts; the mode reads and
+    /// clears them (12.5: the grenade into the pit).
+    pub grenade_bursts: Vec<[f32; 3]>,
+    /// 5.4: the recoil spring.
+    pub recoil: RecoilState,
+    /// 5.4 Zero: the zero angle per weapon, computed at start-up.
+    pub zeros: Vec<f32>,
+    /// 5.5: the hits of this tick; the mode reads and clears them.
+    pub hits: Vec<Hit>,
+    /// 5.7: the health of both bodies; slot 0 is the player.
+    pub health: [Health; 2],
+    /// The tick counter (1.6).
+    pub tick: u32,
+    /// 1.9: the match seed. The server picks it at match start; the
+    /// sandbox uses a fixed one.
+    pub match_seed: u64,
+    /// The projectile number of the match (1.9).
+    pub projectile_counter: u32,
+    /// 5.8: the tick FIRE went down with a grenade selected, so the
+    /// release time is known.
+    pub grenade_hold: Option<u32>,
+    /// 5.8 flash: strength and the end tick of the effect on slot 0.
+    pub flash: Option<(f32, u32)>,
 }
 
 impl MatchSim {
@@ -97,11 +154,14 @@ impl MatchSim {
         start: [f32; 3],
         start_yaw_deg: f32,
         dummy_start: Option<[f32; 3]>,
+        data: AllData,
+        inv: Inventory,
     ) -> Self {
         let door_closed: Vec<bool> = map.doors.iter().map(|d| d.leaf).collect();
         let door_sims = vec![DoorSim::new(); map.doors.len()];
         let world = World::from_mapbin(&map, &door_closed);
         let dummy = dummy_start.map(|p| MotorState::new(p, 100.0));
+        let zeros = zero_angles(&data);
         MatchSim {
             map,
             world,
@@ -119,6 +179,43 @@ impl MatchSim {
             armed: false,
             dead: false,
             noclip: false,
+            data,
+            inv,
+            weapon: new_state(Held::Primary),
+            weapon_prev: Buttons(0),
+            projectiles: Vec::new(),
+            grenades: Vec::new(),
+            clouds: Vec::new(),
+            grenade_bursts: Vec::new(),
+            recoil: RecoilState::default(),
+            zeros,
+            hits: Vec::new(),
+            health: [Health::new(), Health::new()],
+            tick: 0,
+            // 1.9: the server picks the seed at match start; the sandbox
+            // has no server, so a fixed one stands in.
+            match_seed: 0x52_41_4E_47_55_46_47_30,
+            projectile_counter: 0,
+            grenade_hold: None,
+            flash: None,
+        }
+    }
+
+    /// The mass of the held gun (4.7 movement speed); 0 without a gun
+    /// in the hands.
+    pub fn held_mass_kg(&self) -> f32 {
+        match self.weapon.held {
+            Held::Primary => self
+                .data
+                .weapons
+                .get(self.inv.guns[0].weapon as usize)
+                .map_or(0.0, |w| w.mass_kg) as f32,
+            Held::Secondary => self
+                .data
+                .weapons
+                .get(self.inv.guns[1].weapon as usize)
+                .map_or(0.0, |w| w.mass_kg) as f32,
+            _ => 0.0,
         }
     }
 
@@ -247,7 +344,7 @@ pub fn move_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
             input: &active.0,
             view_yaw_deg,
             ads_t: sim.ads_t,
-            weapon_mass_kg: 0.0,
+            weapon_mass_kg: sim.held_mass_kg(),
         };
         let stepped = step_move(&sim.player.clone(), &move_input, &sim.cfg, &sim.world);
         sim.player = step_lean(&stepped, &move_input, &sim.cfg, &sim.world);
@@ -282,4 +379,306 @@ pub fn aim_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
     ];
     let step = if sim.armed { step_aim } else { step_look };
     sim.aim = step(&sim.aim, delta, sim.ads_t, TICK_S, &sim.cfg);
+}
+
+/// 5.8: FIRE held for 0.25 s, then the release (1.12: `round(0.25 · 64)`
+/// = 16 ticks). The throw itself is 0.45 s (5.3 table).
+const THROW_RELEASE_TICKS: u32 = 16;
+const THROW_TICKS: u32 = 29;
+
+/// Set 5, Weapon (1.7, 5.3): the weapon state machine, one shot per fired
+/// round (5.4, 5.5), the ADS ramp (4.2) and the 5.8 grenade throw.
+/// Damage lands in the Projectiles set.
+pub fn weapon_set(active: Res<ActiveInput>, mut sim: ResMut<MatchSim>) {
+    let sim = &mut *sim;
+    let b = active.0.buttons;
+    let prev = sim.weapon_prev;
+    sim.weapon_prev = b;
+    let select = match active.0.select {
+        1 => Some(Held::Primary),
+        2 => Some(Held::Secondary),
+        3 => Some(Held::Knife),
+        4 => Some(Held::GrenadeA),
+        5 => Some(Held::GrenadeB),
+        _ => None,
+    };
+    let input = WeaponInput {
+        fire: b.has(Buttons::FIRE),
+        fire_press: b.has(Buttons::FIRE) && !prev.has(Buttons::FIRE),
+        reload_press: b.has(Buttons::RELOAD) && !prev.has(Buttons::RELOAD),
+        mag_check_press: b.has(Buttons::MAG_CHECK) && !prev.has(Buttons::MAG_CHECK),
+        melee_press: b.has(Buttons::MELEE) && !prev.has(Buttons::MELEE),
+        fire_mode_press: b.has(Buttons::FIRE_MODE) && !prev.has(Buttons::FIRE_MODE),
+        select,
+        sprint_press: b.has(Buttons::SPRINT) && !prev.has(Buttons::SPRINT),
+        blocked: false,
+        stress: 0.0,
+    };
+    let shots_before = sim.weapon.shots;
+    let _ = step_weapon(&mut sim.weapon, &input, sim.tick, &mut sim.inv, &sim.data);
+    if sim.weapon.shots > shots_before {
+        fire_shot(sim);
+    }
+    grenade_throw(sim, b);
+    // 4.2: the ADS ramp over `aim_time`; the weapon must be in hand.
+    let in_hand = matches!(sim.weapon.held, Held::Primary | Held::Secondary)
+        && !matches!(sim.weapon.action, Action::Holster | Action::Draw);
+    sim.armed = in_hand;
+    let aim_time = match sim.weapon.held {
+        Held::Primary => sim
+            .data
+            .weapons
+            .get(sim.inv.guns[0].weapon as usize)
+            .map_or(0.25, |w| w.aim_time as f32),
+        Held::Secondary => sim
+            .data
+            .weapons
+            .get(sim.inv.guns[1].weapon as usize)
+            .map_or(0.25, |w| w.aim_time as f32),
+        _ => 0.25,
+    };
+    let rate = TICK_S / aim_time.max(0.05);
+    let aiming = in_hand && b.has(Buttons::ADS) && sim.weapon.action == Action::Ready;
+    if aiming {
+        sim.ads_t = (sim.ads_t + rate).min(1.0);
+    } else {
+        sim.ads_t = (sim.ads_t - rate).max(0.0);
+    }
+    // 5.4: the recoil spring returns toward the rest pose; the spring
+    // angle rides on the view (1/1024 degrees).
+    step_recoil(&mut sim.recoil, TICK_S as f64);
+    sim.aim.view_yaw_deg += f32::from(sim.recoil.x[1]) / 1024.0;
+    sim.aim.view_pitch_deg += f32::from(sim.recoil.x[0]) / 1024.0;
+    sim.tick += 1;
+}
+
+/// One fired round (5.4 steps 2–4, 5.5): the cone of this weapon, the
+/// zero angle, the muzzle and the recoil kick of the RECOIL stream.
+fn fire_shot(sim: &mut MatchSim) {
+    let slot = match sim.weapon.held {
+        Held::Primary => 0usize,
+        Held::Secondary => 1usize,
+        _ => return,
+    };
+    let gun = sim.inv.guns[slot];
+    let w = match sim.data.weapons.get(gun.weapon as usize) {
+        Some(w) => w,
+        None => return,
+    };
+    let counter = sim.weapon.shots - 1;
+    let offsets = cone_offsets(w, sim.ads_t, sim.match_seed, slot as u32, counter);
+    let camera = camera_position(
+        sim.player.pos,
+        sim.player.stance_t,
+        sim.aim.view_yaw_deg,
+        sim.player.lean,
+        &sim.cfg,
+    );
+    let barrel = [
+        sim.aim.view_yaw_deg,
+        sim.aim.view_pitch_deg + sim.zeros[gun.weapon as usize],
+    ];
+    let fwd = forward_of(barrel[0], barrel[1]);
+    let muzzle = [
+        camera[0] + fwd.x * (w.muzzle_m as f32),
+        camera[1] + fwd.y * (w.muzzle_m as f32),
+        camera[2] + fwd.z * (w.muzzle_m as f32),
+    ];
+    let origin = shot_origin(camera, muzzle, &sim.world);
+    let speed = w.muzzle_speed as f32;
+    for offset in offsets {
+        let dir = shot_direction(barrel, offset);
+        let net_id = sim.projectile_counter;
+        sim.projectile_counter = sim.projectile_counter.wrapping_add(1);
+        spawn_projectile(
+            &mut sim.projectiles,
+            Projectile {
+                pos: origin,
+                vel: [dir[0] * speed, dir[1] * speed, dir[2] * speed],
+                drag_k: w.drag_k,
+                damage: w.damage as f32,
+                penetration: w.penetration as f32,
+                initial_penetration: w.penetration as f32,
+                net_id,
+                delay_ticks: 0,
+                shooter: 0,
+                weapon: gun.weapon,
+                travelled: 0.0,
+                penetrations: 0,
+                alive: true,
+            },
+        );
+    }
+    // 5.4: the kick of this shot. `r` is uniform in −1..1 from the
+    // RECOIL stream; the stance multiplier is 5.4 "Crouched and still".
+    let speed =
+        (sim.player.vel[0] * sim.player.vel[0] + sim.player.vel[2] * sim.player.vel[2]).sqrt();
+    let mult = kick_multiplier(sim.player.stance_t, speed);
+    let draws = rng::draw_u32(sim.match_seed, 2, 0, counter, 1);
+    let unit = (draws[0] >> 8) as f32 / 16777216.0;
+    let r = unit * 2.0 - 1.0;
+    let mut view = [sim.aim.view_yaw_deg, sim.aim.view_pitch_deg];
+    apply_shot(&mut sim.recoil, w, r, mult, &mut view);
+    sim.aim.view_yaw_deg = view[0];
+    sim.aim.view_pitch_deg = view[1];
+}
+
+/// 5.8: with a grenade in the hands, FIRE held for 0.25 s throws it;
+/// releasing earlier cancels. The throw takes the grenade from its slot.
+fn grenade_throw(sim: &mut MatchSim, buttons: Buttons) {
+    let slot = match sim.weapon.held {
+        Held::GrenadeA => 0usize,
+        Held::GrenadeB => 1usize,
+        _ => {
+            sim.grenade_hold = None;
+            return;
+        }
+    };
+    let holding = buttons.has(Buttons::FIRE) && sim.weapon.action == Action::Ready;
+    let start = match (sim.grenade_hold, holding) {
+        (_, false) => {
+            sim.grenade_hold = None;
+            return;
+        }
+        (None, true) => {
+            sim.grenade_hold = Some(sim.tick);
+            return;
+        }
+        (Some(start), true) => start,
+    };
+    if sim.tick.saturating_sub(start) < THROW_RELEASE_TICKS
+        || sim.inv.grenades[slot] == GRENADE_NONE
+    {
+        return;
+    }
+    let kind = sim.inv.grenades[slot];
+    let camera = camera_position(
+        sim.player.pos,
+        sim.player.stance_t,
+        sim.aim.view_yaw_deg,
+        sim.player.lean,
+        &sim.cfg,
+    );
+    let dir = forward_of(sim.aim.view_yaw_deg, sim.aim.view_pitch_deg).to_array();
+    sim.grenades.push(throw_grenade(
+        &sim.world,
+        kind,
+        camera,
+        dir,
+        sim.ads_t > 0.5,
+    ));
+    sim.inv.grenades[slot] = GRENADE_NONE;
+    sim.weapon.action = Action::Throw;
+    sim.weapon.action_start = sim.tick;
+    sim.weapon.action_ticks = THROW_TICKS as u16;
+    sim.grenade_hold = None;
+}
+
+/// Set 6, Projectiles (1.7, 5.5): the projectiles in flight against the
+/// `World` and the hitboxes, the grenade steps with their 5.8 effects
+/// and the 5.8 smoke. The hits of the tick stay on `MatchSim::hits` for
+/// the mode (12.5: the target plates).
+pub fn projectile_set(mut sim: ResMut<MatchSim>) {
+    let sim = &mut *sim;
+    // 5.8 grenades.
+    let mut bursts: Vec<GrenadeBurst> = Vec::new();
+    for g in sim.grenades.iter_mut() {
+        if let Some(b) = step_grenade(g, &sim.world) {
+            bursts.push(b);
+        }
+    }
+    sim.grenades.retain(|g| g.alive);
+    step_smoke(&mut sim.clouds);
+    for b in &bursts {
+        let mut bodies: Vec<GrenadeBody> = Vec::new();
+        bodies.push(GrenadeBody {
+            slot: 0,
+            pos: sim.player.pos,
+            yaw_deg: sim.aim.view_yaw_deg,
+            team: 0,
+            living: !is_dead(&sim.health[0]),
+        });
+        if let Some(d) = &sim.dummy {
+            bodies.push(GrenadeBody {
+                slot: 1,
+                pos: d.pos,
+                yaw_deg: sim.dummy_yaw_deg,
+                team: 1,
+                living: !is_dead(&sim.health[1]),
+            });
+        }
+        // 5.7 friendly fire: the thrower always takes damage; on this
+        // map only two bodies exist and both throw, so 1.0 stands in.
+        for d in frag_damage(b, &bodies, &sim.world, &sim.data.hitboxes, 0, 1.0) {
+            sim.health[d.slot as usize] =
+                apply_damage(&sim.health[d.slot as usize], d.damage, sim.tick);
+        }
+        for f in flash_effects(b, &bodies, &sim.world) {
+            if f.slot == 0 {
+                sim.flash = Some((f.strength, sim.tick + f.duration_ticks));
+            }
+        }
+        if b.kind == GRENADE_SMOKE {
+            sim.clouds.push(SmokeCloud {
+                pos: b.pos,
+                age_ticks: 0,
+            });
+        }
+        sim.grenade_bursts.push(b.pos);
+    }
+
+    // 5.5 projectiles: the shooter's own body is excluded by the caller
+    // (3.5 step 3); slot 0 is the shooter here, so only the dummy body
+    // is tested.
+    let hb = &sim.data.hitboxes;
+    let dummy_aim = AimState {
+        view_yaw_deg: sim.dummy_yaw_deg,
+        ..AimState::default()
+    };
+    let dummy_caps = sim.dummy.as_ref().map(|m| body_hitboxes(m, &dummy_aim, hb));
+    let mut boxes: Vec<BodyHitboxes<'_>> = Vec::new();
+    if let Some(caps) = &dummy_caps {
+        boxes.push(BodyHitboxes {
+            slot: 1,
+            capsules: caps,
+        });
+    }
+    let mut hits: Vec<Hit> = Vec::new();
+    for p in sim.projectiles.iter_mut() {
+        if !p.alive {
+            continue;
+        }
+        let p_hits = step_projectile(
+            p,
+            TICK_S,
+            Some(&sim.world),
+            &boxes,
+            sim.match_seed,
+            &sim.data.surfaces,
+        );
+        // 5.5 Damage: at most once per projectile, at the highest zone
+        // factor along its path.
+        let mut best: Option<(u32, f64)> = None;
+        for h in &p_hits {
+            if let Hit::Hitbox { slot, capsule, .. } = h {
+                let factor = zone_factor(hb, capsule);
+                match best {
+                    Some((s, f)) if s == *slot && f >= factor => {}
+                    _ => best = Some((*slot, factor)),
+                }
+            }
+        }
+        if let Some((slot, factor)) = best
+            && let Some(w) = sim.data.weapons.get(p.weapon as usize)
+        {
+            let speed = (p.vel[0] * p.vel[0] + p.vel[1] * p.vel[1] + p.vel[2] * p.vel[2]).sqrt();
+            let dmg = shot_damage(w, factor, speed as f64, p.penetrations > 0);
+            sim.health[slot as usize] =
+                apply_damage(&sim.health[slot as usize], dmg as f32, sim.tick);
+        }
+        hits.extend(p_hits);
+    }
+    sim.projectiles.retain(|p| p.alive);
+    sim.hits.extend(hits);
+    sim.dead = is_dead(&sim.health[0]);
 }

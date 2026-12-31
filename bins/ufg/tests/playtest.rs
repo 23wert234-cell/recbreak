@@ -66,6 +66,22 @@ fn app(map: &str, fps: u32) -> App {
     }
     a
 }
+/// Draw the grenade (select is a press): the player is unarmed, so the
+/// view takes the whole movement (4.6). The playtest app collects real
+/// keys, so use the Digit4 key, not CurrentInput.
+fn draw_grenade(a: &mut App) {
+    // Hold the key long enough that at least one fixed tick samples it at
+    // every frame rate, then release and wait for holster + draw.
+    key(a, KeyCode::Digit4, true);
+    for _ in 0..8 {
+        a.update();
+    }
+    key(a, KeyCode::Digit4, false);
+    for _ in 0..80 {
+        a.update();
+    }
+}
+
 fn key(a: &mut App, k: KeyCode, down: bool) {
     a.world_mut()
         .resource_mut::<Messages<KeyboardInput>>()
@@ -183,10 +199,11 @@ fn view_is_smooth() {
         for _ in 0..fps / 4 {
             a.update();
         }
-        let sum = |a: &App| {
-            // Without a weapon the view alone takes the whole movement (4.6).
-            a.world().resource::<ViewPlayer>().aim.view_yaw_deg
-        };
+        // 4.6: without a weapon in hand the view alone takes the whole
+        // movement (`step_look`); draw the grenade so the test runs the
+        // unarmed path the comment documents.
+        draw_grenade(&mut a);
+        let sum = |a: &App| a.world().resource::<ViewPlayer>().aim.view_yaw_deg;
         let base = sum(&a);
         let (mut worst, mut back, mut last, mut n) = (0.0f32, 0, base, 0);
         for _ in 0..fps {
@@ -267,7 +284,12 @@ fn console_stops_walking() {
 fn console_changes_mouse_speed_and_field_of_view() {
     let mut a = app("testbox", 64);
     let turn = |a: &mut App| {
-        let yaw = |a: &App| a.world().resource::<MatchSim>().aim.view_yaw_deg;
+        // 4.6: the view plus the offset takes the whole movement; with a
+        // weapon the view alone follows the offset (step 3).
+        let yaw = |a: &App| {
+            let aim = a.world().resource::<MatchSim>().aim;
+            aim.view_yaw_deg + aim.off_yaw_deg
+        };
         let before = yaw(a);
         a.world_mut()
             .resource_mut::<Messages<MouseMotion>>()

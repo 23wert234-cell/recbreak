@@ -205,10 +205,13 @@ pub fn install_sandbox_in(
     dir: &std::path::Path,
 ) -> Result<(), SandboxError> {
     let (layout, map) = load_cooked(map_id, dir)?;
-    let data = load_all().map_err(|e| SandboxError(format!("data: {e}")))?;
-    let cfg = data.player;
-    let table: BTreeMap<String, MaterialDef> = data
-        .materials
+    let mut data = load_all().map_err(|e| SandboxError(format!("data: {e}")))?;
+    let cfg = data.player.clone();
+    let inv = ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
+        .map_err(|e| SandboxError(format!("inventory: {e}")))?;
+    // ufg_sim does not read `materials`; take it out so `data` stays whole.
+    let materials = std::mem::take(&mut data.materials);
+    let table: BTreeMap<String, MaterialDef> = materials
         .into_iter()
         .map(|def| (def.id.clone(), def))
         .collect();
@@ -217,7 +220,7 @@ pub fn install_sandbox_in(
         SandboxError(format!("map {map_id}: no player spawn and no spawn points"))
     })?;
 
-    let sim = MatchSim::new(map, cfg, start, yaw, dummy_start);
+    let sim = MatchSim::new(map, cfg, start, yaw, dummy_start, data, inv);
 
     // 1.14: the world is drawn from `rooms.glb`. The asset root is the
     // cooked directory (main.rs sets it), so the path is relative to it.
@@ -240,10 +243,12 @@ pub fn install_sandbox_in(
             closed_doors: closed_doors_of(&sim),
         })
         .insert_resource(sim)
+        .insert_resource(ufg_modes::RangeState::new(&layout))
         .insert_resource(RoomsSpawned(false))
         .add_plugins(SimPlugin {
             role: SimRole::Sandbox,
-        });
+        })
+        .add_plugins(ufg_modes::RangePlugin);
 
     // 1.13: Boot → LoadingMap → InMatch without a server. The shell's
     // `enter_main_menu` runs first; the last write to `NextState` wins.
@@ -286,7 +291,109 @@ pub fn install_sandbox_in(
             .run_if(in_state(AppState::InMatch))
             .run_if(rooms_shown),
     );
+
+    // 12.5: the range targets, racks and pit pick-ups are drawn as boxes;
+    // a target turns with the simulation about its lower edge.
+    app.add_systems(Startup, spawn_range_visuals);
+    app.add_systems(PostUpdate, (sync_range_visuals, sync_pit_visuals).chain());
     Ok(())
+}
+
+/// Marks a drawn range target so [`sync_range_visuals`] can turn it.
+#[derive(Component)]
+struct RangeTargetVisual(String);
+
+/// Marks a drawn pit pick-up so [`sync_pit_visuals`] can hide it.
+#[derive(Component)]
+struct PitPickupVisual(usize);
+
+/// 12.5: spawn one box per target, rack item and pit pick-up.
+fn spawn_range_visuals(
+    mut commands: Commands,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
+    state: Res<ufg_modes::RangeState>,
+) {
+    let Some(mut meshes) = meshes else {
+        return;
+    };
+    let Some(mut materials) = materials else {
+        return;
+    };
+    let target_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.55, 0.57, 0.6),
+        ..default()
+    });
+    for t in &state.targets {
+        commands.spawn((
+            Name::new(format!("target_{}", t.id)),
+            Mesh3d(meshes.add(bevy::shape::Cuboid {
+                half_size: Vec3::new(0.25, 0.85, 0.01),
+            })),
+            MeshMaterial3d(target_mat.clone()),
+            Transform::from_xyz(t.x as f32, 0.85, t.z as f32),
+            RangeTargetVisual(t.id.clone()),
+        ));
+    }
+    let rack_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.4, 0.3, 0.2),
+        ..default()
+    });
+    for item in ufg_modes::range::rack_items() {
+        commands.spawn((
+            Name::new(format!("rack_{}", item.weapon_index)),
+            Mesh3d(meshes.add(bevy::shape::Cuboid {
+                half_size: Vec3::splat(0.05),
+            })),
+            MeshMaterial3d(rack_mat.clone()),
+            Transform::from_xyz(item.pos[0], item.pos[1], item.pos[2]),
+        ));
+    }
+    let pit_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.2, 0.6, 0.3),
+        ..default()
+    });
+    for (i, p) in state.pit.iter().enumerate() {
+        commands.spawn((
+            Name::new(format!("pit_{}", p.kind)),
+            Mesh3d(meshes.add(bevy::shape::Cuboid {
+                half_size: Vec3::splat(0.08),
+            })),
+            MeshMaterial3d(pit_mat.clone()),
+            Transform::from_xyz(p.pos[0], p.pos[1], p.pos[2]),
+            PitPickupVisual(i),
+        ));
+    }
+}
+
+/// 12.5: a fallen target turns 90° about its lower edge, tip toward +Z.
+fn sync_range_visuals(
+    mut visuals: Query<(&RangeTargetVisual, &mut Transform)>,
+    state: Res<ufg_modes::RangeState>,
+) {
+    for (vis, mut tf) in &mut visuals {
+        let Some(t) = state.targets.iter().find(|t| t.id == vis.0) else {
+            continue;
+        };
+        let a = ufg_modes::range::fall_angle_deg(t).to_radians();
+        tf.rotation = Quat::from_rotation_x(a);
+        // The lower edge stays at [x, 0, z]; the centre rides 0.85 m out.
+        tf.translation = Vec3::new(t.x as f32, 0.85 * a.cos(), t.z as f32 + 0.85 * a.sin());
+    }
+}
+
+/// 12.5: a taken pit pick-up is hidden until it returns.
+fn sync_pit_visuals(
+    mut visuals: Query<(&PitPickupVisual, &mut Transform)>,
+    state: Res<ufg_modes::RangeState>,
+) {
+    for (vis, mut tf) in &mut visuals {
+        tf.scale = if state.pit[vis.0].available {
+            Vec3::splat(1.0)
+        } else {
+            Vec3::splat(0.001)
+        };
+    }
 }
 
 /// `Boot` → `LoadingMap` (1.13): the files are already loaded, so the map

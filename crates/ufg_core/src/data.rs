@@ -154,7 +154,7 @@ pub fn data_hash() -> [u8; 32] {
 
 // ---------------------------------------------------------------- player
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerBody {
     pub capsule_radius: f64,
     pub height_stand: f64,
@@ -166,7 +166,7 @@ pub struct PlayerBody {
     pub body_block_grace_s: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerMovement {
     pub walk: f64,
     pub slow_walk: f64,
@@ -196,7 +196,7 @@ pub struct PlayerMovement {
     pub fall_damage_per_m: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerStamina {
     pub max: f64,
     pub sprint_cost_per_s: f64,
@@ -208,7 +208,7 @@ pub struct PlayerStamina {
     pub stop_sprinting_at: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerLean {
     pub full_lean_time: f64,
     pub camera_offset_sideways: f64,
@@ -217,7 +217,7 @@ pub struct PlayerLean {
     pub wall_cast_radius: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerVault {
     pub detection_ahead: f64,
     pub detection_height_min: f64,
@@ -231,7 +231,7 @@ pub struct PlayerVault {
     pub exit_speed: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct PlayerFreeAim {
     pub offset_limit_hip: Vec<f64>,
     pub offset_limit_aiming: Vec<f64>,
@@ -250,7 +250,7 @@ pub struct PlayerFreeAim {
     pub wall_tilt_time: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Player {
     pub body: PlayerBody,
     pub movement: PlayerMovement,

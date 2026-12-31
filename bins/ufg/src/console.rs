@@ -206,14 +206,21 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
         Ok(pair) => pair,
         Err(error) => return format!("map {id}: {error}"),
     };
-    let cfg = match ufg_core::data::load_all() {
-        Ok(data) => data.player,
+    let data = match ufg_core::data::load_all() {
+        Ok(data) => data,
         Err(e) => return format!("data: {e}"),
     };
+    let cfg = data.player.clone();
+    let inv =
+        match ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
+        {
+            Ok(inv) => inv,
+            Err(e) => return format!("inventory: {e}"),
+        };
     let Some((start, yaw, dummy_start)) = sandbox::sandbox_start(&layout, &map) else {
         return format!("map {id}: no player spawn and no spawn points");
     };
-    let sim = ufg_sim::plugin::MatchSim::new(map, cfg, start, yaw, dummy_start);
+    let sim = ufg_sim::plugin::MatchSim::new(map, cfg, start, yaw, dummy_start, data, inv);
     // Bug #48 (1.13): the old world goes first, so no entity of it remains.
     if let Some(root) = world.resource::<sandbox::RoomsScene>().0 {
         sandbox::despawn_world(world, root);
@@ -227,6 +234,7 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
             Ok(geom) => geom,
             Err(errors) => {
                 world.insert_resource(sim);
+                world.insert_resource(ufg_modes::RangeState::new(&layout));
                 world.insert_resource(sandbox::RoomsGlb(None));
                 world.insert_resource(sandbox::RoomsSpawned(true));
                 return format!("map {id}: geometry: {errors:?}");
@@ -234,6 +242,7 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
         },
     });
     world.insert_resource(sim);
+    world.insert_resource(ufg_modes::RangeState::new(&layout));
     world.insert_resource(sandbox::RoomsGlb(Some(
         world
             .resource::<bevy::asset::AssetServer>()
