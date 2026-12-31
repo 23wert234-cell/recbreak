@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use avian3d::parry::math::{Pose, Rot3, Vector};
-use avian3d::parry::query::{ShapeCastOptions, cast_shapes, intersection_test};
+use avian3d::parry::query::{Ray, ShapeCastOptions, cast_shapes, intersection_test};
 use avian3d::parry::shape::{Ball, Capsule, ConvexPolyhedron, Cuboid, Shape as ParryShape};
 use ufg_core::data::{Layout, Player};
 use ufg_core::input::{Buttons, PlayerInput};
@@ -37,6 +37,10 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 fn vec(a: [f32; 3]) -> Vector {
     Vector::new(a[0], a[1], a[2])
+}
+
+fn vecf(a: [f64; 3]) -> Vector {
+    Vector::new(a[0] as f32, a[1] as f32, a[2] as f32)
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -89,6 +93,7 @@ fn passes_filter(c: &Collider, filter: LayerFilter) -> bool {
 }
 
 /// One world collider: a parry shape at a fixed pose plus its bound.
+/// `surface` is the u8 of the 5.5 surface table (1.12); 255 means no value.
 struct Collider {
     geo: Geo,
     pose: Pose,
@@ -96,6 +101,7 @@ struct Collider {
     max: [f32; 3],
     layer: Layer,
     door: bool,
+    surface: u8,
     id: Option<String>,
 }
 
@@ -109,6 +115,7 @@ fn box_collider(min: [f32; 3], max: [f32; 3]) -> Collider {
         max,
         layer: Layer::World,
         door: false,
+        surface: 255,
         id: None,
     }
 }
@@ -178,6 +185,8 @@ impl World {
                 let mut c = leaf_collider(door);
                 c.door = true;
                 c.id = Some(door.id.clone());
+                // 5.5: a door leaf is a wall of 40 mm wood.
+                c.surface = ufg_map::surface_of("wood");
                 colliders.push(c);
             }
         }
@@ -215,6 +224,8 @@ impl World {
                 let mut c = leaf_collider(door);
                 c.door = true;
                 c.id = Some(door.id.clone());
+                // 5.5: a door leaf is a wall of 40 mm wood.
+                c.surface = ufg_map::surface_of("wood");
                 colliders.push(c);
             }
         }
@@ -318,6 +329,7 @@ fn solid_collider(solid: &Solid) -> Option<Collider> {
         Shape::Box { min, max } => {
             let mut c = box_collider(*min, *max);
             c.layer = solid.layer;
+            c.surface = solid.surface;
             Some(c)
         }
         Shape::Wedge { min, max, high } => {
@@ -330,6 +342,7 @@ fn solid_collider(solid: &Solid) -> Option<Collider> {
                 max: *max,
                 layer: solid.layer,
                 door: false,
+                surface: solid.surface,
                 id: None,
             })
         }
@@ -351,6 +364,7 @@ fn solid_collider(solid: &Solid) -> Option<Collider> {
                     max,
                     layer: solid.layer,
                     door: false,
+                    surface: solid.surface,
                     id: None,
                 }
             })
@@ -435,6 +449,7 @@ fn aabb_overlaps(
 struct Hit {
     toi: f32,
     normal: [f32; 3],
+    surface: u8,
     id: Option<String>,
 }
 
@@ -492,6 +507,7 @@ fn cast_nearest(world: &World, cast: &Cast) -> Option<Hit> {
             let candidate = Hit {
                 toi: h.time_of_impact,
                 normal,
+                surface: c.surface,
                 id: c.id.clone(),
             };
             if best.as_ref().is_none_or(|b| candidate.toi < b.toi) {
@@ -561,6 +577,7 @@ fn box_cast(
                 toi: h.time_of_impact,
                 normal: [h.normal2.x, h.normal2.y, h.normal2.z],
                 id: c.id.clone(),
+                surface: c.surface,
             };
             if best.as_ref().is_none_or(|b| candidate.toi < b.toi) {
                 best = Some(candidate);
@@ -1521,19 +1538,25 @@ fn cast_sphere_fraction(world: &World, pos: [f32; 3], delta: [f32; 3], radius: f
 /// or the full length when nothing blocks.
 /// 5.5 step 2: a ray cast against `World` and `Door`. The nearest hit:
 /// the fraction along `delta`, the normal and the collider ID.
+#[derive(Debug)]
 pub struct RayHit {
     pub fraction: f32,
     pub normal: [f32; 3],
+    /// The u8 surface of the collider hit (5.5 table, 1.12).
+    pub surface: u8,
     pub id: Option<String>,
 }
 
 pub fn cast_ray(world: &World, pos: [f32; 3], delta: [f32; 3]) -> Option<RayHit> {
+    // 5.5: the hit is the surface contact; parry counts a shape cast as an
+    // impact as soon as the gap is at most `target_distance`, so this must
+    // stay 0 (a larger value reports the hit early by that distance).
     let cast = Cast {
         pos,
         height: 0.02,
         radius: 0.01,
         delta,
-        target: 1.0,
+        target: 0.0,
         min_normal_y: -1e9,
         skip_parallel: false,
         layer_filter: LayerFilter::WorldAndDoors,
@@ -1542,8 +1565,143 @@ pub fn cast_ray(world: &World, pos: [f32; 3], delta: [f32; 3]) -> Option<RayHit>
     Some(RayHit {
         fraction: hit.toi,
         normal: hit.normal,
+        surface: hit.surface,
         id: hit.id,
     })
+}
+
+/// 5.5 step 1: one wall behind the entry of a ray. Every solid on the
+/// ray within 0.6 m behind the entry that touches or overlaps the
+/// previous one (gap below 1 mm) counts as part of the same wall; the
+/// exit is the last back face. `solids` holds the u8 surface and the
+/// thickness in mm of every solid in entry order; an overlap counts
+/// once, for the solid entered first (5.5 step 2).
+#[derive(Debug)]
+pub struct WallHit {
+    pub entry: [f32; 3],
+    pub exit: [f32; 3],
+    pub solids: Vec<(u8, f64)>,
+    /// Entry to exit in metres; thicker than 0.6 m the projectile stops.
+    pub thickness_m: f32,
+}
+
+/// The chain gap of 5.5 step 1 (1 mm), the collection window behind the
+/// entry (0.6 m), and the offset that puts a cast origin just inside a
+/// face.
+const WALL_GAP_M: f64 = 0.001;
+const WALL_WINDOW_M: f64 = 0.6;
+const WALL_EPS_M: f64 = 0.001;
+
+/// 5.5 step 1: the wall behind the hit of the ray `pos → pos + delta`,
+/// against `World` and `Door`. `None` when nothing blocks the ray or the
+/// back face lies beyond the cast.
+pub fn cast_wall(world: &World, pos: [f32; 3], delta: [f32; 3]) -> Option<WallHit> {
+    let len =
+        (f64::from(delta[0]).powi(2) + f64::from(delta[1]).powi(2) + f64::from(delta[2]).powi(2))
+            .sqrt();
+    if len < 1e-9 {
+        return None;
+    }
+    let dir = [
+        delta[0] as f64 / len,
+        delta[1] as f64 / len,
+        delta[2] as f64 / len,
+    ];
+    let ray = Ray::new(vec(pos), vecf(dir));
+    let point = |t: f64| {
+        [
+            pos[0] + (dir[0] * t) as f32,
+            pos[1] + (dir[1] * t) as f32,
+            pos[2] + (dir[2] * t) as f32,
+        ]
+    };
+    // The nearest entry of the ray over every collider the filter passes.
+    let mut best: Option<(f64, usize)> = None;
+    for (i, c) in world.colliders.iter().enumerate() {
+        if !passes_filter(c, LayerFilter::WorldAndDoors) {
+            continue;
+        }
+        if let Some(t) = c.geo.parry().cast_ray(&c.pose, &ray, len as f32, false) {
+            let t = f64::from(t);
+            if best.is_none_or(|(b, _)| t < b) {
+                best = Some((t, i));
+            }
+        }
+    }
+    let (mut t_in, mut idx) = best?;
+    let first = t_in;
+    let mut solids: Vec<(u8, f64)> = Vec::new();
+    let mut covered: Vec<(f64, f64)> = Vec::new();
+    let mut used = vec![idx];
+    for _ in 0..8 {
+        let c = world.colliders.get(idx)?;
+        // The back face of this solid: a cast from just inside the entry.
+        // With the origin inside the shape, `solid = false` returns the
+        // far face (ray_aabb.rs:44, ray_support_map.rs:29).
+        let inner = Ray::new(vec(point(t_in + WALL_EPS_M)), vecf(dir));
+        let exit_t = c
+            .geo
+            .parry()
+            .cast_ray(&c.pose, &inner, (len - t_in) as f32, false)?;
+        let t_out = t_in + WALL_EPS_M + f64::from(exit_t);
+        let uncovered = uncovered_span(t_in, t_out, &covered);
+        solids.push((c.surface, uncovered.max(0.0) * 1000.0));
+        covered.push((t_in, t_out));
+        // The next solid: within 0.6 m behind the entry, touching or
+        // overlapping this one (gap below 1 mm).
+        let from = point(t_out - WALL_EPS_M);
+        let next_ray = Ray::new(vec(from), vecf(dir));
+        let mut next: Option<(f64, usize)> = None;
+        for (i, c2) in world.colliders.iter().enumerate() {
+            if used.contains(&i) || !passes_filter(c2, LayerFilter::WorldAndDoors) {
+                continue;
+            }
+            if let Some(t) = c2.geo.parry().cast_ray(
+                &c2.pose,
+                &next_ray,
+                (len - t_out + WALL_EPS_M) as f32,
+                true,
+            ) {
+                let entry_abs = t_out - WALL_EPS_M + f64::from(t);
+                let gap = entry_abs - t_out;
+                if gap < WALL_GAP_M
+                    && entry_abs <= first + WALL_WINDOW_M
+                    && next.is_none_or(|(b, _)| entry_abs < b)
+                {
+                    next = Some((entry_abs, i));
+                }
+            }
+        }
+        match next {
+            Some((entry_abs, i)) => {
+                t_in = entry_abs;
+                idx = i;
+                used.push(i);
+            }
+            None => {
+                return Some(WallHit {
+                    entry: point(first),
+                    exit: point(t_out),
+                    solids,
+                    thickness_m: (t_out - first) as f32,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// The length of `a → b` not covered by any covered interval.
+fn uncovered_span(a: f64, b: f64, covered: &[(f64, f64)]) -> f64 {
+    let mut rest = (b - a).max(0.0);
+    for &(c0, c1) in covered {
+        let lo = a.max(c0);
+        let hi = b.min(c1);
+        if hi > lo {
+            rest -= hi - lo;
+        }
+    }
+    rest
 }
 
 pub fn free_length_world_and_doors(
