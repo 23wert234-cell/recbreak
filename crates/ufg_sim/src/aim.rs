@@ -222,7 +222,7 @@ pub fn muzzle_position(pivot: [f32; 3], barrel: [f32; 2], muzzle_m: f32) -> [f32
 /// sphere cast travelled; `retracted_m` the blocked length moved back,
 /// capped at 0.25 m; `over_max` means the weapon tilts and cannot fire;
 /// `tilt_t` is 0..1 of the 0.15 s tilt.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct WallRetraction {
     pub free_m: f32,
     pub retracted_m: f32,

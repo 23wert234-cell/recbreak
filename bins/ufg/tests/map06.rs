@@ -400,7 +400,8 @@ fn every_rack_weapon_is_pickable_and_fires() {
     let mut app = install_range();
     for i in 0..10usize {
         let z = 1.0 + i as f32 / 3.0;
-        teleport(&mut app, [0.6, 0.05, z]);
+        // 1.0 m: within 1.2 m of the rack, the wall check stays free.
+        teleport(&mut app, [1.0, 0.05, z]);
         aim(&mut app, 270.0, -40.0);
         run_fixed_updates(&mut app, 10);
 
