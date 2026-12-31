@@ -4,6 +4,7 @@
 pub mod aim;
 pub mod doors;
 pub mod grenade;
+pub mod hitbox;
 pub mod inventory;
 pub mod melee;
 pub mod movement;
