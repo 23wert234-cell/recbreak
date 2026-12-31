@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aim;
+pub mod dmg;
 pub mod doors;
 pub mod grenade;
 pub mod hitbox;
