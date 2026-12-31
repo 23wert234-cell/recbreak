@@ -154,7 +154,16 @@ fn report_has_exactly_the_spec_fields() {
     let expected = spec_json_keys(section);
 
     let mut app = headless_with_assets();
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
     let json = std::env::temp_dir().join("qa01-report.json");
     let _ = std::fs::remove_file(&json);
     ufg::bench::install_bench(
@@ -167,6 +176,7 @@ fn report_has_exactly_the_spec_fields() {
         },
     )
     .expect("install bench");
+    app.finish();
 
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) && !json.is_file() {

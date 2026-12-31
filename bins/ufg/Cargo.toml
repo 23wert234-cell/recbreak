@@ -15,6 +15,8 @@ ufg_modes = { workspace = true }
 ufg_ai = { workspace = true }
 ufg_net = { workspace = true }
 ufg_server = { workspace = true }
+lightyear = { workspace = true }
+lightyear_messages = { workspace = true }
 ufg_render = { workspace = true }
 ufg_anim = { workspace = true }
 ufg_audio = { workspace = true }

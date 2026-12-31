@@ -43,6 +43,20 @@ pub fn protocol_id() -> [u8; 8] {
     out
 }
 
+/// The netcode private key (3.1): the offline client and the embedded
+/// server both hold it, so the client builds the connect token itself
+/// (1.5). A hosted server ships its own key with the connection token.
+pub const NETCODE_KEY: [u8; 32] = [
+    0x75, 0x66, 0x67, 0x21, 0x4b, 0x39, 0x5f, 0x13, 0x6e, 0x2a, 0x44, 0x08, 0x7c, 0x31, 0x66, 0x22,
+    0x55, 0x19, 0x48, 0x37, 0x6a, 0x2e, 0x51, 0x40, 0x73, 0x35, 0x62, 0x29, 0x58, 0x46, 0x77, 0x33,
+];
+
+/// The netcode protocol ID (3.1): [`protocol_id`] as the `u64` the
+/// netcode handshake compares between client and server.
+pub fn netcode_protocol_id() -> u64 {
+    u64::from_le_bytes(protocol_id())
+}
+
 /// Registers the whole protocol on `app` (3.1, 3.2, 3.3, 3.6). Call
 /// it after the client or server plugin and before any entity is
 /// spawned.

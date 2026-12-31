@@ -191,7 +191,17 @@ fn command_table_matches_tasks() {
     let mut app = headless_with_assets();
     // Bug #49: the console comes from the shell, not the sandbox.
     ufg::console::install_console(&mut app);
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
     assert_ne!(run_console_line(&mut app, "map depot"), "not available yet");
     assert_ne!(
         run_console_line(&mut app, "timescale 2"),
@@ -360,7 +370,17 @@ fn noclip_flies_at_six_metres_per_second() {
     let mut app = headless_with_assets();
     // Bug #49: the console comes from the shell, not the sandbox.
     ufg::console::install_console(&mut app);
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
     assert_eq!(run_console_line(&mut app, "noclip"), "noclip on");
 
     let start = {

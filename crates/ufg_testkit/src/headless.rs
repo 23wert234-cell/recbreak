@@ -33,3 +33,26 @@ pub fn run_fixed_updates(app: &mut App, ticks: u32) {
         app.world_mut().run_schedule(FixedMain);
     }
 }
+
+/// Stop the lightyear timeline sync from pacing a hand-stepped App.
+///
+/// A test steps the App with `app.update()` and manual time, far ahead of
+/// the real-time embedded server. lightyear then slows the client clock
+/// (prediction-window wait and speed control), so one update is not one
+/// tick. In the test the sync has nothing to pace: widen the prediction
+/// window and let the controller never adjust the speed. The game itself
+/// keeps the defaults (3.4, 3.10).
+pub fn no_timeline_wait(app: &mut App) {
+    let mut delay = lightyear::prelude::client::InputDelayConfig::no_input_delay();
+    delay.maximum_predicted_ticks = u16::MAX;
+    let cfg = lightyear::prelude::InputTimelineConfig::default()
+        .with_sync_config(lightyear::prelude::SyncConfig {
+            error_margin: 1.0e9,
+            max_error_margin: 1.0e9,
+            consecutive_errors_threshold: u8::MAX,
+            speedup_factor: 1.0,
+            ..Default::default()
+        })
+        .with_input_delay(delay);
+    app.insert_resource(cfg);
+}

@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use bevy::time::Virtual;
 use bevy::ui::{BackgroundColor, FlexDirection, Node, PositionType, Val};
 
-use crate::sandbox;
+use crate::offline;
 use crate::{ConsoleCommand, ConsoleOpen, parse_console_line};
 
 /// SPEC.md 13.7: the console window has 40 % of the window height.
@@ -191,18 +191,18 @@ fn run_command(world: &mut World, command: &ConsoleCommand) -> String {
     }
 }
 
-/// `map <id> [mode]` (13.7): load another cooked map into the sandbox.
+/// `map <id> [mode]` (13.7): load another cooked map into the offline match.
 fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
     let Some(id) = command.args.first() else {
         return "map <id> [mode]: missing map id".to_owned();
     };
     let Some(dir) = world
-        .get_resource::<sandbox::SandboxDir>()
+        .get_resource::<offline::OfflineDir>()
         .map(|d| d.0.clone())
     else {
-        return format!("map {id}: no sandbox loaded");
+        return format!("map {id}: no offline match loaded");
     };
-    let (layout, map) = match sandbox::load_cooked(id, &dir) {
+    let (layout, map) = match offline::load_cooked(id, &dir) {
         Ok(pair) => pair,
         Err(error) => return format!("map {id}: {error}"),
     };
@@ -217,38 +217,38 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
             Ok(inv) => inv,
             Err(e) => return format!("inventory: {e}"),
         };
-    let Some((start, yaw, dummy_start)) = sandbox::sandbox_start(&layout, &map) else {
+    let Some((start, yaw, dummy_start)) = offline::offline_start(&layout, &map) else {
         return format!("map {id}: no player spawn and no spawn points");
     };
     let sim = ufg_sim::plugin::MatchSim::new(map, cfg, start, yaw, dummy_start, data, inv);
     // Bug #48 (1.13): the old world goes first, so no entity of it remains.
-    if let Some(root) = world.resource::<sandbox::RoomsScene>().0 {
-        sandbox::despawn_world(world, root);
+    if let Some(root) = world.resource::<offline::RoomsScene>().0 {
+        offline::despawn_world(world, root);
     }
-    world.insert_resource(sandbox::RoomsScene(None));
-    world.insert_resource(sandbox::RoomRootCache::default());
+    world.insert_resource(offline::RoomsScene(None));
+    world.insert_resource(offline::RoomRootCache::default());
     world.insert_resource(ufg_render::visibility::MapVisibility {
         rooms: ufg_render::visibility::room_boxes(&layout),
-        closed_doors: sandbox::closed_doors_of(&sim),
+        closed_doors: offline::closed_doors_of(&sim),
         geometry: match ufg_map::geometry::build(&layout) {
             Ok(geom) => geom,
             Err(errors) => {
                 world.insert_resource(sim);
                 world.insert_resource(ufg_modes::RangeState::new(&layout));
-                world.insert_resource(sandbox::RoomsGlb(None));
-                world.insert_resource(sandbox::RoomsSpawned(true));
+                world.insert_resource(offline::RoomsGlb(None));
+                world.insert_resource(offline::RoomsSpawned(true));
                 return format!("map {id}: geometry: {errors:?}");
             }
         },
     });
     world.insert_resource(sim);
     world.insert_resource(ufg_modes::RangeState::new(&layout));
-    world.insert_resource(sandbox::RoomsGlb(Some(
+    world.insert_resource(offline::RoomsGlb(Some(
         world
             .resource::<bevy::asset::AssetServer>()
             .load::<bevy::gltf::Gltf>(format!("maps/{id}/rooms.glb")),
     )));
-    world.insert_resource(sandbox::RoomsSpawned(false));
+    world.insert_resource(offline::RoomsSpawned(false));
     format!("map {id} loaded")
 }
 
@@ -296,8 +296,8 @@ fn timescale_command(world: &mut World, command: &ConsoleCommand) -> String {
 
 /// `show_rooms` (13.7): draw the room boxes and portals; again: off.
 fn show_rooms_command(world: &mut World) -> String {
-    let Some(mut show) = world.get_resource_mut::<sandbox::ShowRooms>() else {
-        return "show_rooms: no sandbox loaded".to_owned();
+    let Some(mut show) = world.get_resource_mut::<offline::ShowRooms>() else {
+        return "show_rooms: no offline match loaded".to_owned();
     };
     show.0 = !show.0;
     if show.0 {

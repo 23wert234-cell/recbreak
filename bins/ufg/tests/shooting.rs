@@ -64,7 +64,17 @@ fn range() -> App {
     a.world_mut()
         .spawn((WorldCamera, Transform::default(), Projection::default()));
     a.add_systems(Update, place_view_camera);
-    ufg::sandbox::install_sandbox_in(&mut a, "range", &cooked()).unwrap();
+    ufg::offline::install_offline_in(
+        &mut a,
+        "range",
+        &cooked(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .unwrap();
+    ufg_testkit::headless::no_timeline_wait(&mut a);
+    a.finish();
     a.insert_resource(TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1.0 / 64.0),
     ));

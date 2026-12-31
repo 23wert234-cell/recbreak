@@ -16,6 +16,7 @@ ufg_modes = { workspace = true }
 ufg_ai = { workspace = true }
 ufg_net = { workspace = true }
 ufg_server = { workspace = true }
+lightyear = { workspace = true }
 bevy = { workspace = true }
 serde = { workspace = true }
 ron = { workspace = true }

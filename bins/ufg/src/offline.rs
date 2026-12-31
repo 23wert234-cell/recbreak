@@ -1,12 +1,17 @@
-//! SPEC.md 1.13, 1.14 — the sandbox mode. `--sandbox <map>` starts the
-//! simulation without a server: the cooked files of one map, the simulation
-//! of [`ufg_sim`] in [`SimRole::Sandbox`], and the greybox rooms drawn from
-//! `rooms.glb`. Missing cooked files name the cook command and exit 4.
+//! SPEC.md 1.5, 1.13, 1.14 — offline matches. `--map <id> --mode <id>`
+//! and `--sandbox <map>` start an offline match through the embedded
+//! server: the server App runs on its own thread bound to `127.0.0.1:0`
+//! (1.5), the client connects to it over UDP loopback with the netcode
+//! key, and the greybox rooms are drawn from `rooms.glb`. Missing cooked
+//! files name the cook command and exit 4.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::mpsc::sync_channel;
+use std::time::Duration;
 
 use bevy::app::{App, PostUpdate, Update};
 use bevy::gizmos::gizmos::Gizmos;
@@ -16,13 +21,24 @@ use bevy::math::Vec3;
 use bevy::prelude::*;
 use bevy::render::render_resource::Face;
 use bevy::world_serialization::WorldAssetRoot;
+use lightyear::netcode::NetcodeClient;
+use lightyear::netcode::prelude::Authentication;
+use lightyear::prelude::LocalAddr;
+use lightyear::prelude::client::NetcodeConfig as ClientNetcodeConfig;
+use lightyear::prelude::client::{Client, ClientPlugins, Connect, Connected};
+use lightyear::prelude::input::client::InputSystems as ClientInputSystems;
+use lightyear::prelude::input::native::{ActionState, InputMarker};
+use lightyear::prelude::{ReplicationReceiver, UdpIo};
 use thiserror::Error;
 
 use ufg_core::data::{MaterialDef, Section, load_all, parse_file};
 use ufg_core::dirs::cooked_dir;
+use ufg_core::input::PlayerInput;
+use ufg_core::tick::TICK_HZ;
 use ufg_map::Layout;
 use ufg_map::geometry;
 use ufg_map::mapbin::{self, MapBin};
+use ufg_modes::ModeId;
 use ufg_render::camera::ViewPlayer;
 use ufg_render::visibility::{
     DoorLeaf, MapVisibility, portal_box, room_at, room_boxes, room_mesh_bundle, shadow_proxy_layers,
@@ -37,7 +53,7 @@ use crate::{AppState, ConsoleOpen, enter_main_menu};
 /// the cook command; the process exits with [`ufg_core::exit::EXIT_BAD_COOKED_FILE`].
 #[derive(Debug, Error)]
 #[error("{0}")]
-pub struct SandboxError(pub String);
+pub struct OfflineError(pub String);
 
 /// The handle of the greybox `rooms.glb` of the loaded map (1.14: the world
 /// is drawn from `rooms.glb`). `None` until the asset is ready.
@@ -71,26 +87,38 @@ struct Dressed;
 
 /// The cooked directory in use, for the `map` console command (13.7).
 #[derive(Resource)]
-pub(crate) struct SandboxDir(pub(crate) PathBuf);
+pub(crate) struct OfflineDir(pub(crate) PathBuf);
+
+/// SPEC.md 1.13: the offline match settings. Bots arrive with BOT-07; the
+/// mode drives the rules from MODE-01 on.
+#[derive(Resource)]
+pub struct OfflineMatch {
+    /// The mode id of the offline match (1.13).
+    pub mode: ModeId,
+    /// The number of bots (1.13 `--bots`).
+    pub bots: u8,
+    /// The bot level name (1.13 `--bot-level`, 14-servers).
+    pub bot_level: String,
+}
 
 /// Read the cooked files of one map (1.13, 1.15): the layout, `map.bin` and
 /// `rooms.glb`. Every missing file names the cook command.
 pub(crate) fn load_cooked(
     map_id: &str,
     dir: &std::path::Path,
-) -> Result<(Layout, MapBin), SandboxError> {
+) -> Result<(Layout, MapBin), OfflineError> {
     let hint = format!("cargo run -p ufg-cook -- map --id {map_id}");
     let layout_path = dir.join("maps").join(format!("{map_id}.layout.ron"));
     let text = std::fs::read_to_string(&layout_path)
-        .map_err(|e| SandboxError(format!("{}: {e}; run `{hint}`", layout_path.display())))?;
+        .map_err(|e| OfflineError(format!("{}: {e}; run `{hint}`", layout_path.display())))?;
     let end = first_expression_end(&text)
-        .ok_or_else(|| SandboxError(format!("{}: no layout found", layout_path.display())))?;
+        .ok_or_else(|| OfflineError(format!("{}: no layout found", layout_path.display())))?;
     let layout = match parse_file(map_id, &text[..end])
-        .map_err(|e| SandboxError(format!("{}: {e}; run `{hint}`", layout_path.display())))?
+        .map_err(|e| OfflineError(format!("{}: {e}; run `{hint}`", layout_path.display())))?
     {
         Section::Layout(layout) => layout,
         _ => {
-            return Err(SandboxError(format!(
+            return Err(OfflineError(format!(
                 "{}: expected a layout; run `{hint}`",
                 layout_path.display()
             )));
@@ -98,12 +126,12 @@ pub(crate) fn load_cooked(
     };
     let map_path = dir.join("maps").join(map_id).join("map.bin");
     let bytes = std::fs::read(&map_path)
-        .map_err(|e| SandboxError(format!("{}: {e}; run `{hint}`", map_path.display())))?;
+        .map_err(|e| OfflineError(format!("{}: {e}; run `{hint}`", map_path.display())))?;
     let map = mapbin::decode(&bytes)
-        .map_err(|e| SandboxError(format!("{}: {e}; run `{hint}`", map_path.display())))?;
+        .map_err(|e| OfflineError(format!("{}: {e}; run `{hint}`", map_path.display())))?;
     let glb_path = dir.join("maps").join(map_id).join("rooms.glb");
     if !glb_path.is_file() {
-        return Err(SandboxError(format!(
+        return Err(OfflineError(format!(
             "{}: missing; run `{hint}`",
             glb_path.display()
         )));
@@ -155,7 +183,7 @@ fn first_expression_end(text: &str) -> Option<usize> {
 
 /// 1.14: the start is the player spawn marker, else spawn point 0; the dummy
 /// stands on spawn point 1 without input.
-pub(crate) fn sandbox_start(
+pub(crate) fn offline_start(
     layout: &Layout,
     map: &MapBin,
 ) -> Option<([f32; 3], f32, Option<[f32; 3]>)> {
@@ -186,40 +214,78 @@ pub(crate) fn closed_doors_of(sim: &MatchSim) -> BTreeSet<u8> {
         .collect()
 }
 
-/// Install the sandbox (1.13, 1.14): load the cooked files, start the
-/// simulation in [`SimRole::Sandbox`], draw the greybox rooms and wire the
-/// CORE-09 console commands. `Boot` goes to `LoadingMap` and then to
-/// `InMatch` without a server.
-pub fn install_sandbox(app: &mut App, map_id: &str) -> Result<(), SandboxError> {
+/// Install an offline match (1.13, 1.14): load the cooked files, start the
+/// embedded server on its own thread, connect the client over UDP loopback,
+/// run the client simulation in [`SimRole::Client`], draw the greybox rooms
+/// and wire the CORE-09 console commands. The states go `Connecting` →
+/// `LoadingMap` → `InMatch` once the loopback connection is up.
+pub fn install_offline(
+    app: &mut App,
+    map_id: &str,
+    mode: ModeId,
+    bots: u8,
+    bot_level: &str,
+) -> Result<(), OfflineError> {
     let dir = cooked_dir().ok_or_else(|| {
-        SandboxError(format!(
+        OfflineError(format!(
             "no cooked directory found; run `cargo run -p ufg-cook -- map --id {map_id}`"
         ))
     })?;
-    install_sandbox_in(app, map_id, &dir)
+    install_offline_in(app, map_id, &dir, mode, bots, bot_level)
 }
 
-/// [`install_sandbox`] with an explicit cooked directory (tests).
-pub fn install_sandbox_in(
+/// [`install_offline`] with an explicit cooked directory (tests).
+pub fn install_offline_in(
     app: &mut App,
     map_id: &str,
     dir: &std::path::Path,
-) -> Result<(), SandboxError> {
+    mode: ModeId,
+    bots: u8,
+    bot_level: &str,
+) -> Result<(), OfflineError> {
     let (layout, map) = load_cooked(map_id, dir)?;
-    let mut data = load_all().map_err(|e| SandboxError(format!("data: {e}")))?;
+    let mut data = load_all().map_err(|e| OfflineError(format!("data: {e}")))?;
     let cfg = data.player.clone();
     let inv = ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
-        .map_err(|e| SandboxError(format!("inventory: {e}")))?;
+        .map_err(|e| OfflineError(format!("inventory: {e}")))?;
     // ufg_sim does not read `materials`; take it out so `data` stays whole.
     let materials = std::mem::take(&mut data.materials);
     let table: BTreeMap<String, MaterialDef> = materials
         .into_iter()
         .map(|def| (def.id.clone(), def))
         .collect();
-    let geom = geometry::build(&layout).map_err(|e| SandboxError(format!("geometry: {e:?}")))?;
-    let (start, yaw, dummy_start) = sandbox_start(&layout, &map).ok_or_else(|| {
-        SandboxError(format!("map {map_id}: no player spawn and no spawn points"))
+    let geom = geometry::build(&layout).map_err(|e| OfflineError(format!("geometry: {e:?}")))?;
+    let (start, yaw, dummy_start) = offline_start(&layout, &map).ok_or_else(|| {
+        OfflineError(format!("map {map_id}: no player spawn and no spawn points"))
     })?;
+
+    // 1.5: the embedded server runs on its own thread, bound to loopback
+    // with an OS-assigned port; the bound port arrives through the channel.
+    let (port_tx, port_rx) = sync_channel(1);
+    let _shutdown = ufg_server::spawn(
+        ufg_server::ServerConfig {
+            bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+            map: map_id.to_owned(),
+            dir: Some(dir.to_path_buf()),
+        },
+        port_tx,
+    );
+    let port = match port_rx.recv() {
+        Ok(Ok(port)) => port,
+        Ok(Err(e)) => return Err(OfflineError(e.0)),
+        Err(e) => return Err(OfflineError(format!("server: {e}"))),
+    };
+    let server_addr = SocketAddr::from(([127, 0, 0, 1], port));
+
+    // 3.1: the client builds the connect token with the key both sides hold.
+    let auth = Authentication::Manual {
+        server_addr,
+        client_id: 1,
+        private_key: ufg_net::protocol::NETCODE_KEY,
+        protocol_id: ufg_net::protocol::netcode_protocol_id(),
+    };
+    let client = NetcodeClient::new(auth, ClientNetcodeConfig::default())
+        .map_err(|e| OfflineError(format!("netcode: {e}")))?;
 
     let sim = MatchSim::new(map, cfg, start, yaw, dummy_start, data, inv);
 
@@ -230,7 +296,12 @@ pub fn install_sandbox_in(
         .resource::<AssetServer>()
         .load::<Gltf>(format!("maps/{map_id}/rooms.glb"));
 
-    app.insert_resource(SandboxDir(dir.to_path_buf()))
+    app.insert_resource(OfflineDir(dir.to_path_buf()))
+        .insert_resource(OfflineMatch {
+            mode,
+            bots,
+            bot_level: bot_level.to_owned(),
+        })
         .init_resource::<ConsoleOpen>()
         .init_resource::<crate::input::CurrentInput>()
         .insert_resource(RoomsGlb(Some(rooms_glb)))
@@ -247,32 +318,77 @@ pub fn install_sandbox_in(
         .insert_resource(ufg_modes::RangeState::new(&layout))
         .insert_resource(RoomsSpawned(false))
         .add_plugins(SimPlugin {
-            role: SimRole::Sandbox,
+            role: SimRole::Client,
         })
         .add_plugins(ufg_modes::RangePlugin)
-        .add_plugins(ufg_render::weapon_view::WeaponViewPlugin)
-        .add_systems(
-            FixedUpdate,
-            ufg_render::weapon_view::collect_shot_events
-                .after(ufg_sim::plugin::projectile_set)
-                .before(ufg_modes::range_targets),
-        );
+        .add_plugins(ufg_render::weapon_view::WeaponViewPlugin);
+    // Replicon's `init_state` needs the `StateTransition` schedule; the
+    // game shell adds StatesPlugin already, test apps may not.
+    if !app.is_plugin_added::<bevy::state::app::StatesPlugin>() {
+        app.add_plugins(bevy::state::app::StatesPlugin);
+    }
+    // 3.1–3.3: the protocol on the client side. The server registers its
+    // channels inside `build_app` before `ServerPlugins`, so the client must
+    // register its channels before `ClientPlugins`: channel IDs follow
+    // registration order and both sides must agree.
+    ufg_net::protocol::register_protocol(app);
 
-    // 1.13: Boot → LoadingMap → InMatch without a server. The shell's
-    // `enter_main_menu` runs first; the last write to `NextState` wins.
-    app.add_systems(Startup, enter_sandbox.after(enter_main_menu))
+    app.add_plugins(ClientPlugins {
+        tick_duration: Duration::from_secs_f64(1.0 / TICK_HZ as f64),
+    })
+    .add_systems(
+        FixedUpdate,
+        ufg_render::weapon_view::collect_shot_events
+            .after(ufg_sim::plugin::projectile_set)
+            .before(ufg_modes::range_targets),
+    );
+
+    // 1.5: the loopback client entity; `Connect` starts the netcode
+    // handshake, `UdpIo` binds the socket on `LinkStart`.
+    let client_entity = app
+        .world_mut()
+        .spawn((
+            Client,
+            UdpIo::default(),
+            LocalAddr(SocketAddr::from(([127, 0, 0, 1], 0))),
+            ReplicationReceiver,
+            client,
+            InputMarker::<PlayerInput>::default(),
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(client_entity)
+        .trigger(|e| Connect { entity: e });
+
+    // 1.13: Boot → MainMenu → Connecting; the loopback connection brings
+    // `Connected`, then LoadingMap and InMatch. The shell's `enter_main_menu`
+    // runs first; the last write to `NextState` wins.
+    app.add_systems(Startup, enter_connecting.after(enter_main_menu))
+        .add_systems(
+            Update,
+            loading_map
+                .run_if(in_state(AppState::Connecting))
+                .run_if(connected_up),
+        )
         .add_systems(
             Update,
             enter_in_match.run_if(in_state(AppState::LoadingMap)),
         );
 
-    // 1.14: the input of the client runs through the simulation. Bug #47:
-    // collected per tick, sent per tick, right after the collection.
+    // 1.14, 3.2: the input of the client runs through the simulation and
+    // through the network. Bug #47: collected per tick, sent per tick,
+    // right after the collection.
     app.add_systems(
         FixedPreUpdate,
-        send_input
-            .after(crate::input::collect_input)
-            .after(crate::input::neutral_input),
+        (
+            push_action_state
+                .after(crate::input::collect_input)
+                .after(crate::input::neutral_input)
+                .before(ClientInputSystems::BufferClientInputs),
+            send_input
+                .after(crate::input::collect_input)
+                .after(crate::input::neutral_input),
+        ),
     );
 
     // The camera follows the simulation (1.14), after the render plugin has
@@ -419,14 +535,31 @@ fn sync_pit_visuals(
     }
 }
 
-/// `Boot` → `LoadingMap` (1.13): the files are already loaded, so the map
-/// enters `InMatch` on the next frame.
-fn enter_sandbox(mut next: ResMut<NextState<AppState>>) {
+/// `Boot` → `MainMenu` → `Connecting` (1.13): the connection is requested
+/// at install; the handshake runs on the loopback link.
+fn enter_connecting(mut next: ResMut<NextState<AppState>>) {
+    next.set(AppState::Connecting);
+}
+
+/// The netcode handshake is up (3.7): `Connecting` → `LoadingMap`.
+fn connected_up(connected: Query<&Connected>) -> bool {
+    !connected.is_empty()
+}
+
+fn loading_map(mut next: ResMut<NextState<AppState>>) {
     next.set(AppState::LoadingMap);
 }
 
 fn enter_in_match(mut next: ResMut<NextState<AppState>>) {
     next.set(AppState::InMatch);
+}
+
+/// 3.2: the collected input becomes the `ActionState` the client input
+/// plugin buffers and sends to the server.
+fn push_action_state(current: Res<CurrentInput>, mut states: Query<&mut ActionState<PlayerInput>>) {
+    for mut state in states.iter_mut() {
+        state.0 = current.0;
+    }
 }
 
 /// The client input of the frame runs through the simulation (1.7, 1.14).
@@ -501,7 +634,7 @@ fn spawn_world_glb(
 /// The placeholder base colour texture of a material (6.6): the client loads
 /// `cooked/tex/<id>_bc.png` when it exists; without it the tint alone shows.
 fn placeholder_texture(
-    dir: &SandboxDir,
+    dir: &OfflineDir,
     asset_server: &AssetServer,
     id: &str,
 ) -> Option<Handle<Image>> {
@@ -541,7 +674,7 @@ fn dress_materials(
     mut commands: Commands,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
     asset_server: Res<AssetServer>,
-    dir: Res<SandboxDir>,
+    dir: Res<OfflineDir>,
     table: Res<WorldMaterials>,
     meshes: Query<(Entity, &GltfMaterialName, Option<&Dressed>)>,
 ) {
@@ -719,11 +852,11 @@ fn box_edges(gizmos: &mut Gizmos, min: Vec3, max: Vec3, color: Color) {
         Vec3::new(min.x, min.y, min.z),
         Vec3::new(max.x, min.y, min.z),
         Vec3::new(max.x, max.y, min.z),
+        Vec3::new(min.x, max.y, max.z),
         Vec3::new(min.x, max.y, min.z),
-        Vec3::new(min.x, min.y, max.z),
-        Vec3::new(max.x, min.y, max.z),
         Vec3::new(max.x, max.y, max.z),
         Vec3::new(min.x, max.y, max.z),
+        Vec3::new(max.x, max.y, max.z),
     ];
     let edges = [
         (0, 1),

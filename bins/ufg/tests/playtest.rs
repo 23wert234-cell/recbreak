@@ -57,7 +57,10 @@ fn app(map: &str, fps: u32) -> App {
         .spawn((WorldCamera, Transform::default(), Projection::default()));
     a.add_systems(Update, place_view_camera);
     let dir = cook(map);
-    ufg::sandbox::install_sandbox_in(&mut a, map, &dir).unwrap();
+    ufg::offline::install_offline_in(&mut a, map, &dir, ufg_modes::ModeId::Tdm, 0, "regular")
+        .unwrap();
+    ufg_testkit::headless::no_timeline_wait(&mut a);
+    a.finish();
     a.insert_resource(TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1.0 / fps as f64),
     ));

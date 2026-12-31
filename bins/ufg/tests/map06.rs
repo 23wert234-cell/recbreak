@@ -46,7 +46,17 @@ fn headless_with_assets() -> App {
 
 fn install_range() -> App {
     let mut app = headless_with_assets();
-    ufg::sandbox::install_sandbox_in(&mut app, "range", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "range",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
     app
 }
 

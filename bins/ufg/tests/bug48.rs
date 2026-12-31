@@ -23,8 +23,8 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::WorldSerializationPlugin;
 use ufg::install_shell;
 use ufg::install_window_parts;
+use ufg::offline::install_offline_in;
 use ufg::run_console_line;
-use ufg::sandbox::install_sandbox_in;
 use ufg_cook::cook::{Kind, Quality, run};
 use ufg_core::data::load_all;
 use ufg_render::WorldCamera;
@@ -85,7 +85,9 @@ fn headless_app(dir: &std::path::Path, map_id: &str) -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         1.0 / 64.0,
     )));
-    install_sandbox_in(&mut app, map_id, dir).expect("install sandbox");
+    install_offline_in(&mut app, map_id, dir, ufg_modes::ModeId::Tdm, 0, "regular")
+        .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
     // Plugin::finish registers the real asset loaders (GltfPlugin and
     // ImagePlugin only preregister in build()); without it every load task
     // blocks on the pending-loader channel forever.
