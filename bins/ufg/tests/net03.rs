@@ -20,8 +20,22 @@ use ufg::offline::install_offline_in;
 use ufg_modes::ModeId;
 use ufg_testkit::headless::build_headless_app;
 
+static TEMP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Cook `testbox` into a fresh temp dir: `cooked/` is not in git, the CI
+/// machines have no repo cook (bug: Windows test run).
 fn repo_cooked_dir() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cooked")
+    let n = TEMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let out = std::env::temp_dir().join(format!("ufg-net03-testbox-{n}"));
+    ufg_cook::cook::run(
+        &ufg_cook::cook::Kind::Map,
+        Some("testbox"),
+        &ufg_cook::cook::Quality::Draft,
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"),
+        &out,
+    )
+    .expect("cook testbox");
+    out
 }
 
 /// A headless app with the full client and one cooked map, like
