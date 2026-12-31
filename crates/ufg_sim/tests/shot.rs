@@ -129,7 +129,8 @@ fn zeroing_angle_cancels_the_drop_at_25_m() {
             w.id,
             drops_mm[i]
         );
-        let after = height_at(w, zero_angle(w) as f64, 25.0) * 1000.0;
+        // The muzzle is 40 mm below the line of sight (4.6).
+        let after = height_at(w, zero_angle(w) as f64, 25.0) * 1000.0 - 40.0;
         assert!(
             after.abs() <= 0.1,
             "{}: zeroed shot is {after} mm off the line of sight at 25 m",

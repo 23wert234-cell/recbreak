@@ -28,6 +28,7 @@ pub mod lens;
 pub mod testscene;
 pub mod viewmodel;
 pub mod visibility;
+pub mod weapon_view;
 
 pub use camera::{CameraMotion, CameraSettings, ViewData, ViewPlayer};
 pub use lens::LensMaterial;
@@ -241,7 +242,7 @@ fn setup_two_cameras(
 fn sync_world_image(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    (scale, settings): (Res<RenderScale>, Res<CameraSettings>),
+    (scale, settings, player): (Res<RenderScale>, Res<CameraSettings>, Res<ViewPlayer>),
     windows: Query<&Window, With<PrimaryWindow>>,
     mut world_cameras: Query<(Entity, &RenderTarget, &mut Projection), With<WorldCamera>>,
     mut quads: Query<(&MeshMaterial2d<LensMaterial>, &mut Transform), With<LensQuad>>,
@@ -254,9 +255,14 @@ fn sync_world_image(
     else {
         return;
     };
-    // 6.3: the world camera has the field of view of the setting.
+    // 6.3: the world camera has the field of view of the setting, narrowed
+    // by the sight while aiming.
+    let setting = f64::from(settings.fov_deg);
+    let f_deg = player.sight.map_or(setting, |sight| {
+        viewmodel::zoom_fov_deg(setting, sight, f64::from(player.ads_t))
+    });
     if let Projection::Perspective(perspective) = &mut *projection {
-        perspective.fov = lens::vertical_fov(f64::from(settings.fov_deg), aspect_of(res)) as f32;
+        perspective.fov = lens::vertical_fov(f_deg, aspect_of(res)) as f32;
     }
     let Some(current) = target.as_image() else {
         return;
@@ -326,9 +332,10 @@ pub fn place_view_camera(
         pending.counts[0] - pending.taken[0],
         pending.counts[1] - pending.taken[1],
     ];
+    let sensitivity = camera::look_sensitivity(&settings, &player);
     let degrees = [
-        counts[0] as f32 * camera::DEG_PER_COUNT * settings.sensitivity,
-        -(counts[1] as f32) * camera::DEG_PER_COUNT * settings.sensitivity,
+        counts[0] as f32 * camera::DEG_PER_COUNT * sensitivity,
+        -(counts[1] as f32) * camera::DEG_PER_COUNT * sensitivity,
     ];
     let step = if player.armed { step_aim } else { step_look };
     player.aim = step(&player.aim, degrees, player.ads_t, dt, player_cfg);

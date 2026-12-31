@@ -28,6 +28,7 @@ use ufg_render::visibility::{
     DoorLeaf, MapVisibility, portal_box, room_at, room_boxes, room_mesh_bundle, shadow_proxy_layers,
 };
 use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole};
+use ufg_sim::weapon::Held;
 
 use crate::input::CurrentInput;
 use crate::{AppState, ConsoleOpen, enter_main_menu};
@@ -248,7 +249,14 @@ pub fn install_sandbox_in(
         .add_plugins(SimPlugin {
             role: SimRole::Sandbox,
         })
-        .add_plugins(ufg_modes::RangePlugin);
+        .add_plugins(ufg_modes::RangePlugin)
+        .add_plugins(ufg_render::weapon_view::WeaponViewPlugin)
+        .add_systems(
+            FixedUpdate,
+            ufg_render::weapon_view::collect_shot_events
+                .after(ufg_sim::plugin::projectile_set)
+                .before(ufg_modes::range_targets),
+        );
 
     // 1.13: Boot → LoadingMap → InMatch without a server. The shell's
     // `enter_main_menu` runs first; the last write to `NextState` wins.
@@ -307,12 +315,21 @@ struct RangeTargetVisual(String);
 #[derive(Component)]
 struct PitPickupVisual(usize);
 
-/// 12.5: spawn one box per target, rack item and pit pick-up.
+/// The rack items; the other maps have no targets and no racks.
+fn range_racks(state: &ufg_modes::RangeState) -> Vec<ufg_modes::range::RackItem> {
+    if state.targets.is_empty() {
+        return Vec::new();
+    }
+    ufg_modes::range::rack_items()
+}
+
+/// 12.5: spawn the targets, the rack weapons and the pit pick-ups.
 fn spawn_range_visuals(
     mut commands: Commands,
     meshes: Option<ResMut<Assets<Mesh>>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
     state: Res<ufg_modes::RangeState>,
+    sim: Res<MatchSim>,
 ) {
     let Some(mut meshes) = meshes else {
         return;
@@ -321,7 +338,8 @@ fn spawn_range_visuals(
         return;
     };
     let target_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.55, 0.57, 0.6),
+        // Orange, so the plates stand out from the grey walls.
+        base_color: Color::srgb(0.85, 0.32, 0.08),
         ..default()
     });
     for t in &state.targets {
@@ -335,25 +353,30 @@ fn spawn_range_visuals(
             RangeTargetVisual(t.id.clone()),
         ));
     }
-    let rack_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.4, 0.3, 0.2),
-        ..default()
-    });
-    for item in ufg_modes::range::rack_items() {
-        commands.spawn((
-            Name::new(format!("rack_{}", item.weapon_index)),
-            Mesh3d(meshes.add(bevy::shape::Cuboid {
-                half_size: Vec3::splat(0.05),
-            })),
-            MeshMaterial3d(rack_mat.clone()),
-            Transform::from_xyz(item.pos[0], item.pos[1], item.pos[2]),
-        ));
+    // The racks show the gun itself, muzzle up on the wall.
+    let models = ufg_render::weapon_view::ModelAssets::new(&mut meshes, &mut materials);
+    for item in range_racks(&state) {
+        let Some(w) = sim.data.weapons.get(item.weapon_index) else {
+            continue;
+        };
+        models.spawn(
+            &mut commands,
+            format!("rack_{}", w.id),
+            Transform::from_xyz(item.pos[0], item.pos[1], item.pos[2])
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            &ufg_render::weapon_view::gun_parts(w),
+        );
     }
     let pit_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.2, 0.6, 0.3),
         ..default()
     });
-    for (i, p) in state.pit.iter().enumerate() {
+    let pit: &[_] = if state.targets.is_empty() {
+        &[]
+    } else {
+        &state.pit
+    };
+    for (i, p) in pit.iter().enumerate() {
         commands.spawn((
             Name::new(format!("pit_{}", p.kind)),
             Mesh3d(meshes.add(bevy::shape::Cuboid {
@@ -417,9 +440,21 @@ fn sync_view(sim: Res<MatchSim>, mut view: ResMut<ViewPlayer>) {
     view.aim = sim.aim;
     view.ads_t = sim.ads_t;
     view.armed = sim.armed;
+    view.sight = match sim.weapon.held {
+        Held::Primary => Some(&sim.inv.guns[0]),
+        Held::Secondary => Some(&sim.inv.guns[1]),
+        _ => None,
+    }
+    .and_then(|gun| {
+        let w = sim.data.weapons.get(usize::from(gun.weapon))?;
+        Some(ufg_render::weapon_view::sight_of_gun(w, gun.sight))
+    });
     view.dead = sim.dead;
     if sim.dead {
-        view.dead_pos = Vec3::from(sim.player.pos);
+        // The camera lies on the floor, not in it.
+        view.dead_pos = Vec3::from(sim.player.pos) + Vec3::Y * 0.25;
+    } else {
+        view.dead_vel = 0.0;
     }
 }
 

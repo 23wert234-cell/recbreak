@@ -97,7 +97,7 @@ There is no ammunition display. `MAG_CHECK` plays a 1.2 s look at the magazine a
 | `Reloading` | `RELOAD`, spare magazine exists, magazine not full | Section 5.1 × stress factor | Move; cancelled by switching weapon, a new press of `SPRINT`, or melee | `Ready` |
 | `MagCheck` | `MAG_CHECK` | 1.2 s | Move, cancel by `FIRE` | `Ready` |
 | `Holster`, `Draw` | `select` changed | Table | Move | `Ready` |
-| `Throw` | Grenade slot selected and `FIRE` released | 0.45 s, release at 0.25 s | Move | Previous weapon |
+| `Throw` | Grenade slot selected and `FIRE` released after a press | 0.45 s, release at 0.25 s | Move | Previous weapon |
 | `Melee` | `MELEE`, or `FIRE` with knife | 0.60 s, hit at 0.20 s | Move | `Ready` |
 | `Blocked` | Weapon near wall (4.6) | While blocked | Move, reload | `Ready` |
 
@@ -105,6 +105,7 @@ There is no ammunition display. `MAG_CHECK` plays a 1.2 s look at the magazine a
 - Semi-automatic, pump and bolt weapons need a new press of `FIRE` for each shot. A press during the last 6 ticks of `Firing` or `Cycling` is remembered and fires on the first tick of `Ready`.
 - When several inputs arrive in the same tick, the first of this list wins: `select`, `MELEE`, `RELOAD`, `FIRE`, `MAG_CHECK`, `FIRE_MODE`.
 - `Holster` runs with the old weapon's time, then `Draw` with the new weapon's time. A new `select` during `Holster` changes the target; during `Draw` it starts `Holster` again.
+- An empty grenade slot cannot be selected.
 - Knife: draw 0.35 s, holster 0.25 s. Grenade: draw 0.35 s, holster 0.25 s.
 - `FIRE` on an empty chamber plays a dry click and does nothing else. There is no automatic reload.
 - Cancelling a reload before "magazine out" changes nothing. Between out and in, the weapon has no magazine; the next reload starts at "in".
@@ -171,6 +172,8 @@ State: angle `x` and rate `v` for pitch and yaw. Per shot, with `ω = 18 rad/s` 
 
 - pitch `v += K_pitch · (1 − climb) · ω · e`; yaw `v += r · K_yaw · (1 − climb) · ω · e` with `r` uniform in −1..1
 - view pitch += `K_pitch · climb`; view yaw += `r · K_yaw · climb`
+
+The angle `x` turns the barrel (4.6), not the view: the view only keeps the climb share.
 
 Per tick: `a = v + ω·x; E = exp(−ω·dt); x' = (x + a·dt)·E; v' = (v − a·ω·dt)·E`. A single shot peaks at `K · (1 − climb)` after 1/ω seconds and returns.
 

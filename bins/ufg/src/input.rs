@@ -266,6 +266,7 @@ pub fn collect_input(
     mut current: ResMut<CurrentInput>,
     mut pending: ResMut<ufg_render::MousePending>,
     settings: Res<ufg_render::CameraSettings>,
+    view: Option<Res<ufg_render::ViewPlayer>>,
 ) {
     let first = !pending.frame_taken;
     let counts = if first { pending.take() } else { [0.0, 0.0] };
@@ -273,7 +274,10 @@ pub fn collect_input(
     raw.mouse_counts = counts;
     raw.held.set(std::mem::take(&mut pending.pressed));
     raw.crouch_pressed = std::mem::take(&mut pending.crouch) % 2 == 1;
-    current.0 = collector.collect(&raw, settings.sensitivity);
+    let sensitivity = view.map_or(settings.sensitivity, |view| {
+        ufg_render::camera::look_sensitivity(&settings, &view)
+    });
+    current.0 = collector.collect(&raw, sensitivity);
 }
 
 /// 13.7: while the console is open the game sees no keys; crouch stays.

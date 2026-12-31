@@ -59,6 +59,8 @@ pub enum Hit {
     World {
         point: [f32; 3],
         normal: [f32; 3],
+        /// The surface index of the collider (1.12).
+        surface: u8,
         id: Option<String>,
     },
     /// A player hitbox capsule.
@@ -201,6 +203,7 @@ pub fn step_projectile(
                     Hit::World {
                         point: to3(point),
                         normal: h.normal,
+                        surface: h.surface,
                         id: h.id,
                     },
                 ));

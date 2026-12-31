@@ -251,7 +251,10 @@ pub fn step_grenade(g: &mut Grenade, world: &World) -> Option<GrenadeBurst> {
         g.alive = false;
         Some(GrenadeBurst {
             kind: g.kind,
-            pos: g.pos,
+            // `pos` is the lowest point of the sphere (the cast stands on
+            // it); the burst is at the centre. A ray from the lowest point
+            // starts in the floor and hits nobody.
+            pos: [g.pos[0], g.pos[1] + GRENADE_RADIUS_M, g.pos[2]],
         })
     } else {
         None
@@ -328,6 +331,9 @@ pub fn frag_damage(
 ) -> Vec<FragDamage> {
     let origin = to6(burst.pos);
     let mut out = Vec::new();
+    if burst.kind != FRAG {
+        return out;
+    }
     for b in bodies {
         if !b.living {
             continue;
@@ -395,6 +401,9 @@ pub fn flash_effects(
 ) -> Vec<FlashEffect> {
     let origin = to6(burst.pos);
     let mut out = Vec::new();
+    if burst.kind != FLASH {
+        return out;
+    }
     for b in bodies {
         if !b.living {
             continue;

@@ -19,7 +19,7 @@ fn impact_within_0_1_degree_of_the_sight_picture() {
     for w in weapons() {
         let angle = impact_angle_at_25m(&w);
         assert!(
-            angle <= 0.1,
+            angle <= 0.001,
             "{}: impact {angle:.4}° from the sight picture at 25 m",
             w.id
         );

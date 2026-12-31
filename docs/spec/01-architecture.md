@@ -307,7 +307,7 @@ The sandbox lets a person walk and shoot in a map before networking exists. `ufg
 | Item | Decision |
 |---|---|
 | Simulation | `SimRole::Sandbox`: the same functions and `SimSet` systems as on the server, in the client App |
-| Bodies | Slot 0 = the player, Team A. Slot 1 = a standing dummy without input, Team B, on spawn point 1. Damage and death work; both return after 2 s |
+| Bodies | Slot 0 = the player, Team A. Slot 1 = a standing dummy without input, Team B, on spawn point 1. Damage and death work; both return after 2 s, the player at the start position. The dummy is drawn as its hitboxes (5.6) |
 | Start position | `markers.player_spawn`, otherwise spawn point 0 |
 | Loadout | Default loadout (5.2) |
 | World | `map.bin` for the simulation, `rooms.glb` for drawing |
