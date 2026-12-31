@@ -78,7 +78,8 @@ Versions are exact (`=`) in `[workspace.dependencies]`. `Cargo.lock` is committe
 | bevy (client) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_asset, bevy_animation, gltf_animation, bevy_gltf, bevy_pbr, bevy_core_pipeline, bevy_anti_alias, bevy_post_process, bevy_light, bevy_ui, bevy_ui_render, bevy_ui_widgets, ui_picking, bevy_gizmos_render, default_font, bevy_text, bevy_window, bevy_winit, bevy_gilrs, bevy_log, bevy_scene, tonemapping_luts, ktx2, zstd_rust, x11, wayland, serialize; on Windows also statically-linked-dxc | client crates |
 | bevy (shared) | 0.20.1 | std, multi_threaded, async_executor, bevy_state, bevy_log, serialize | shared crates, server |
 | avian3d | 0.8.0 | 3d, parry-f32, parallel, serialize | sim, anim |
-| lightyear | 0.31.0 | std, client, server, replication, prediction, interpolation, frame_interpolation, input_native, netcode, udp | net |
+| lightyear | 0.31.0 | std, client, server, replication, prediction, interpolation, frame_interpolation, input_native, netcode, udp | net, server |
+| lightyear_core | 0.31.0 | — | server |
 | lightyear_netcode | 0.31.0 | std | master |
 | bevy_landmass | 0.13.0 | — | ai |
 | bevy_seedling | 0.9.0 | default, hrtf, effects | audio |

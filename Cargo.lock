@@ -10034,6 +10034,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "directories",
+ "lightyear",
+ "lightyear_core",
  "mimalloc",
  "postcard",
  "ron",
@@ -10042,7 +10044,6 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
- "ufg_ai",
  "ufg_core",
  "ufg_map",
  "ufg_modes",

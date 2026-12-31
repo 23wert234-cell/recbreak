@@ -1,2 +1,146 @@
-//! ufg_server — server App assembly (library) (SPEC.md 1.1). Empty shell until its first task lands.
+//! SPEC.md 1.5–1.7: the server App. `build_app(ServerConfig)` builds the
+//! headless server: the fixed timestep at `TICK_HZ` (1.6), the simulation
+//! sets in `SimRole::Server` (1.7), the loop with a 4 ms wait (1.5), the
+//! catch-up cap of 8 ticks per frame (1.6) and the shutdown flag (1.5).
 #![forbid(unsafe_code)]
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use bevy::app::{
+    App, AppExit, FixedMain, RunFixedMainLoop, RunFixedMainLoopSystems, ScheduleRunnerPlugin,
+};
+use bevy::ecs::message::MessageWriter;
+use bevy::ecs::schedule::{IntoScheduleConfigs, ScheduleCleanupPolicy};
+use bevy::prelude::{MinimalPlugins, PluginGroup, Res, Resource, Time, World};
+use bevy::time::{Fixed, Virtual};
+use lightyear::prelude::{LocalTimeline, NetworkingMetadata};
+use lightyear_core::tick::TickDuration;
+use ufg_core::tick::TICK_HZ;
+use ufg_map::mapbin;
+use ufg_sim::plugin::{MatchSim, SimPlugin, SimRole};
+
+/// SPEC.md 1.5: where the server binds and which map it runs. Offline play
+/// binds `127.0.0.1:0`, hosting binds `0.0.0.0:27500`.
+#[derive(Resource, Debug, Clone)]
+pub struct ServerConfig {
+    /// The UDP address the server binds (1.5).
+    pub bind: SocketAddr,
+    /// The map id of the match (1.13).
+    pub map: String,
+}
+
+/// A cooked file is missing or unreadable, or the match cannot start.
+#[derive(thiserror::Error, Debug)]
+#[error("{0}")]
+pub struct ServerError(pub String);
+
+/// SPEC.md 1.5: the shared state with the embedded-server thread. The flag
+/// is set from outside; the server App exits on the next frame.
+#[derive(Resource, Clone)]
+pub struct Shutdown(pub Arc<AtomicBool>);
+
+/// SPEC.md 1.6: at most 8 ticks run per frame; the remaining accumulated
+/// time is dropped and logged.
+const MAX_CATCH_UP: u32 = 8;
+
+/// Build the server App (1.5–1.7). Fails when the cooked files are missing
+/// or the map has no spawn.
+pub fn build_app(config: ServerConfig) -> Result<App, ServerError> {
+    let dir = ufg_core::dirs::cooked_dir().ok_or_else(|| {
+        ServerError("no cooked directory found; run `cargo run -p ufg-cook -- map`".into())
+    })?;
+    let map = load_map(&config.map, &dir)?;
+    let data = ufg_core::data::load_all().map_err(|e| ServerError(format!("data: {e}")))?;
+    let cfg = data.player.clone();
+    let inv = ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
+        .map_err(|e| ServerError(format!("inventory: {e}")))?;
+    let (start_pos, start_yaw) = match map.spawns.first() {
+        Some(point) => (point.pos, point.yaw_deg),
+        None => {
+            return Err(ServerError(format!("map {}: no spawn points", config.map)));
+        }
+    };
+    // 1.5: the server has no dummy; slot 1 is a bot (M2).
+    let sim = MatchSim::new(map, cfg, start_pos, start_yaw, None, data, inv);
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_millis(4))));
+    app.insert_resource(config);
+    app.insert_resource(sim);
+    // 1.6: the fixed timestep is 15.625 ms in both Apps.
+    app.insert_resource(Time::<Fixed>::from_hz(TICK_HZ as f64));
+    app.add_plugins(SimPlugin {
+        role: SimRole::Server,
+    });
+    // NET-01: the protocol registration (messages, channels, components).
+    // lightyear's input systems read TickDuration; the client/server plugins
+    // normally insert it, so the standalone server inserts it here.
+    app.insert_resource(TickDuration(Duration::from_secs_f64(1.0 / TICK_HZ as f64)));
+    app.insert_resource(LocalTimeline::default());
+    app.insert_resource(NetworkingMetadata::default());
+    ufg_net::protocol::register_protocol(&mut app);
+    // 1.6: the catch-up cap replaces the uncapped Bevy loop.
+    let _ = app.remove_systems_in_set(
+        RunFixedMainLoop,
+        RunFixedMainLoopSystems::FixedMainLoop,
+        ScheduleCleanupPolicy::RemoveSystemsOnly,
+    );
+    app.add_systems(
+        RunFixedMainLoop,
+        capped_fixed_main.in_set(RunFixedMainLoopSystems::FixedMainLoop),
+    );
+    // 1.5: the shutdown flag.
+    app.insert_resource(Shutdown(Arc::new(AtomicBool::new(false))));
+    app.add_systems(bevy::app::Update, check_shutdown);
+    Ok(app)
+}
+
+/// Read the cooked `map.bin` of one map (1.15).
+fn load_map(map_id: &str, dir: &Path) -> Result<mapbin::MapBin, ServerError> {
+    let hint = format!("cargo run -p ufg-cook -- map --id {map_id}");
+    let path = dir.join("maps").join(map_id).join("map.bin");
+    let bytes = std::fs::read(&path)
+        .map_err(|e| ServerError(format!("{}: {e}; run `{hint}`", path.display())))?;
+    mapbin::decode(&bytes).map_err(|e| ServerError(format!("{}: {e}", path.display())))
+}
+
+/// 1.6: the fixed loop runs at most [`MAX_CATCH_UP`] ticks per frame; the
+/// remaining accumulated time is dropped and logged.
+fn capped_fixed_main(world: &mut World) {
+    let delta = world.resource::<Time<Virtual>>().delta();
+    world
+        .resource_mut::<Time<Fixed>>()
+        .accumulate_overstep(delta);
+    let timestep = world.resource::<Time<Fixed>>().timestep();
+    let mut ran = 0u32;
+    let _ = world.try_schedule_scope(FixedMain, |world, schedule| {
+        while ran < MAX_CATCH_UP && world.resource::<Time<Fixed>>().overstep() >= timestep {
+            world
+                .resource_mut::<Time<Fixed>>()
+                .discard_overstep(timestep);
+            schedule.run(world);
+            ran += 1;
+        }
+    });
+    let leftover = world.resource::<Time<Fixed>>().overstep();
+    if leftover >= timestep {
+        let dropped = leftover.as_secs_f64() / timestep.as_secs_f64();
+        world
+            .resource_mut::<Time<Fixed>>()
+            .discard_overstep(leftover);
+        tracing::warn!(
+            "{dropped:.1} ticks of catch-up dropped; at most {MAX_CATCH_UP} per frame (1.6)"
+        );
+    }
+}
+
+/// 1.5: the App exits on the next frame once the flag is set.
+fn check_shutdown(flag: Res<Shutdown>, mut exits: MessageWriter<AppExit>) {
+    if flag.0.load(Ordering::Relaxed) {
+        exits.write(AppExit::Success);
+    }
+}
