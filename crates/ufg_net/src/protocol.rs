@@ -116,22 +116,27 @@ pub fn register_protocol(app: &mut App) {
     app.register_message::<ModeEvent>()
         .add_direction(NetworkDirection::ServerToClient);
 
-    // 3.6: the channels with their mode and priority.
+    // 3.6: the channels with their mode and priority. The direction
+    // installs the send and receive sides on every transport entity
+    // (lightyear's `add_channel` alone only fills the registry).
     app.add_channel::<Control>(ChannelSettings {
         mode: ChannelMode::OrderedReliable(ReliableSettings::default()),
         priority: 10.0,
         ..Default::default()
-    });
+    })
+    .add_direction(NetworkDirection::Bidirectional);
     app.add_channel::<Events>(ChannelSettings {
         mode: ChannelMode::UnorderedReliable(ReliableSettings::default()),
         priority: 5.0,
         ..Default::default()
-    });
+    })
+    .add_direction(NetworkDirection::ServerToClient);
     app.add_channel::<Fx>(ChannelSettings {
         mode: ChannelMode::UnorderedUnreliable,
         priority: 1.0,
         ..Default::default()
-    });
+    })
+    .add_direction(NetworkDirection::ServerToClient);
 
     // 3.3: the quantised components replicate. `predict()` comes with
     // NET-05. MatchState and BombState (chapter 10) do not exist yet.

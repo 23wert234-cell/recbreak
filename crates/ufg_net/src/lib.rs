@@ -2,5 +2,6 @@
 #![forbid(unsafe_code)]
 
 pub mod channels;
+pub mod connection;
 pub mod messages;
 pub mod protocol;

@@ -7,7 +7,7 @@
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
@@ -37,6 +37,8 @@ use lightyear_core::tick::TickDuration;
 use ufg_core::input::PlayerInput;
 use ufg_core::tick::TICK_HZ;
 use ufg_map::mapbin;
+use ufg_modes::ModeId;
+use ufg_net::connection::{DataHash, HostInfo, JoinSettings, Roster, ServerPlugin};
 use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole};
 
 /// lightyear input buffer for the native `PlayerInput` state (spec 3.2).
@@ -50,9 +52,14 @@ pub struct ServerConfig {
     pub bind: SocketAddr,
     /// The map id of the match (1.13).
     pub map: String,
+    /// The mode id of the match (1.10.4 table); the [`Welcome`] announces
+    /// it (3.7).
+    pub mode: ModeId,
     /// The cooked directory the server reads (1.15). `None` uses the
     /// default lookup: `UFG_COOKED`, next to the executable, `./cooked`.
     pub dir: Option<PathBuf>,
+    /// The connection settings of the join exchange (3.7).
+    pub join: JoinSettings,
 }
 
 /// A cooked file is missing or unreadable, or the match cannot start.
@@ -79,7 +86,7 @@ pub fn build_app(config: ServerConfig) -> Result<App, ServerError> {
     .ok_or_else(|| {
         ServerError("no cooked directory found; run `cargo run -p ufg-cook -- map`".into())
     })?;
-    let map = load_map(&config.map, &dir)?;
+    let (map, map_bytes) = load_map(&config.map, &dir)?;
     let data = ufg_core::data::load_all().map_err(|e| ServerError(format!("data: {e}")))?;
     let cfg = data.player.clone();
     let inv = ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
@@ -95,8 +102,17 @@ pub fn build_app(config: ServerConfig) -> Result<App, ServerError> {
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_millis(4))));
-    app.insert_resource(config);
+    app.insert_resource(config.clone());
     app.insert_resource(sim);
+    // 3.7: the join exchange — the roster, the settings and the data hash
+    // of the cooked `map.bin` (computed when the settings leave it open).
+    app.insert_resource(config.join.clone());
+    app.insert_resource(Roster::from_seed(&config.join.seed));
+    let data_hash = config
+        .join
+        .data_hash
+        .unwrap_or_else(|| ufg_net::connection::map_hash(&map_bytes));
+    app.insert_resource(DataHash(data_hash));
     // 1.6: the fixed timestep is 15.625 ms in both Apps.
     app.insert_resource(Time::<Fixed>::from_hz(TICK_HZ as f64));
     app.add_plugins(SimPlugin {
@@ -125,13 +141,16 @@ pub fn build_app(config: ServerConfig) -> Result<App, ServerError> {
     Ok(app)
 }
 
-/// Read the cooked `map.bin` of one map (1.15).
-fn load_map(map_id: &str, dir: &Path) -> Result<mapbin::MapBin, ServerError> {
+/// Read the cooked `map.bin` of one map (1.15). Returns the decoded map and
+/// its bytes, so the server can hash them (3.7 step 4).
+fn load_map(map_id: &str, dir: &Path) -> Result<(mapbin::MapBin, Vec<u8>), ServerError> {
     let hint = format!("cargo run -p ufg-cook -- map --id {map_id}");
     let path = dir.join("maps").join(map_id).join("map.bin");
     let bytes = std::fs::read(&path)
         .map_err(|e| ServerError(format!("{}: {e}; run `{hint}`", path.display())))?;
-    mapbin::decode(&bytes).map_err(|e| ServerError(format!("{}: {e}", path.display())))
+    let map =
+        mapbin::decode(&bytes).map_err(|e| ServerError(format!("{}: {e}", path.display())))?;
+    Ok((map, bytes))
 }
 
 /// 1.6: the fixed loop runs at most [`MAX_CATCH_UP`] ticks per frame; the
@@ -175,12 +194,31 @@ fn check_shutdown(flag: Res<Shutdown>, mut exits: MessageWriter<AppExit>) {
 /// returns the shared [`Shutdown`] flag; `port_tx` receives the bound port
 /// once ([`Ok`]) or the first startup error ([`Err`]).
 pub fn spawn(config: ServerConfig, port_tx: SyncSender<Result<u16, ServerError>>) -> Shutdown {
+    spawn_inner(config, port_tx, None)
+}
+
+/// [`spawn`] with a shared drop counter (3.7 timeouts and silence): every
+/// client the server drops increments the counter.
+pub fn spawn_counted(
+    config: ServerConfig,
+    port_tx: SyncSender<Result<u16, ServerError>>,
+    counter: Arc<AtomicUsize>,
+) -> Shutdown {
+    spawn_inner(config, port_tx, Some(counter))
+}
+
+fn spawn_inner(
+    config: ServerConfig,
+    port_tx: SyncSender<Result<u16, ServerError>>,
+    drops: Option<Arc<AtomicUsize>>,
+) -> Shutdown {
     let shutdown = Shutdown(Arc::new(AtomicBool::new(false)));
     let thread_shutdown = shutdown.clone();
     let thread_tx = port_tx.clone();
+    let thread_drops = drops.clone();
     let spawned = std::thread::Builder::new()
         .name("ufg-server".to_owned())
-        .spawn(move || run(config, thread_tx, thread_shutdown));
+        .spawn(move || run(config, thread_tx, thread_shutdown, thread_drops));
     if let Err(e) = spawned {
         let _ = port_tx.send(Err(ServerError(format!("server thread: {e}"))));
     }
@@ -190,8 +228,19 @@ pub fn spawn(config: ServerConfig, port_tx: SyncSender<Result<u16, ServerError>>
 /// Build the server App, add the network plugins, spawn and start the
 /// server entity, then run. The bound port is reported once through
 /// `port_tx`.
-fn run(config: ServerConfig, port_tx: SyncSender<Result<u16, ServerError>>, shutdown: Shutdown) {
+fn run(
+    config: ServerConfig,
+    port_tx: SyncSender<Result<u16, ServerError>>,
+    shutdown: Shutdown,
+    drops: Option<Arc<AtomicUsize>>,
+) {
     let bind = config.bind;
+    let host = HostInfo {
+        map: config.map.clone(),
+        mode: config.mode,
+        server_name: "ufg".to_owned(),
+        tick_rate: u8::try_from(TICK_HZ).unwrap_or(64),
+    };
     let mut app = match build_app(config) {
         Ok(app) => app,
         Err(e) => {
@@ -208,6 +257,12 @@ fn run(config: ServerConfig, port_tx: SyncSender<Result<u16, ServerError>>, shut
     app.add_plugins(ServerPlugins {
         tick_duration: Duration::from_secs_f64(1.0 / TICK_HZ as f64),
     });
+    // 3.7: the join exchange — the host announces map, mode and tick rate.
+    if let Some(counter) = drops {
+        app.insert_resource(ufg_net::connection::DropCounter(counter));
+    }
+    app.insert_resource(host);
+    app.add_plugins(ServerPlugin);
     let entity = app
         .world_mut()
         .spawn((

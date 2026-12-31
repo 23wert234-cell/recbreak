@@ -203,7 +203,7 @@ fn map_command(world: &mut World, command: &ConsoleCommand) -> String {
         return format!("map {id}: no offline match loaded");
     };
     let (layout, map) = match offline::load_cooked(id, &dir) {
-        Ok(pair) => pair,
+        Ok((layout, map, _bytes)) => (layout, map),
         Err(error) => return format!("map {id}: {error}"),
     };
     let data = match ufg_core::data::load_all() {

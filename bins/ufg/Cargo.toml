@@ -75,3 +75,4 @@ ufg_testkit = { workspace = true }
 ufg-cook = { workspace = true }
 insta = { workspace = true }
 image = { workspace = true }
+arrayvec = { workspace = true }
