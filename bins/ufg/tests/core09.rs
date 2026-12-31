@@ -36,7 +36,17 @@ fn headless_with_assets() -> App {
 #[test]
 fn scripted_input_walks_from_d01_to_d02() {
     let mut app = headless_with_assets();
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
 
     // Start just inside D01 facing the open door d01 (wall at x = 12, z = 5).
     {
@@ -74,7 +84,17 @@ fn console_commands_answer_one_line() {
     let mut app = headless_with_assets();
     // Bug #49: the console comes from the shell, not the sandbox.
     ufg::console::install_console(&mut app);
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
 
     assert_eq!(
         ufg::run_console_line(&mut app, "map depot"),
@@ -110,7 +130,17 @@ fn map_command_reloads_the_map() {
     let mut app = headless_with_assets();
     // Bug #49: the console comes from the shell, not the sandbox.
     ufg::console::install_console(&mut app);
-    ufg::sandbox::install_sandbox_in(&mut app, "depot", &cooked_dir()).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "depot",
+        &cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
     app.world_mut().resource_mut::<MatchSim>().player.pos = [10.0, 0.05, 5.0];
     assert_eq!(
         ufg::run_console_line(&mut app, "map depot"),

@@ -1,7 +1,8 @@
 //! SPEC.md 1.7 — the simulation schedule. `SimPlugin { role }` adds the
 //! `SimSet` systems in the chained `FixedUpdate` order. `SimRole::Server`
 //! adds all sets, `SimRole::Client` only the predicted sets for the own
-//! player, `SimRole::Sandbox` adds all sets inside the client App (1.14).
+//! player. The offline match (1.14) runs the client role inside the client
+//! App.
 //!
 //! The sets Input, Gate, Move, Aim, Weapon and Projectiles exist from
 //! M2. The sets Damage, Mode, Ai and History extend the chain further.
@@ -48,7 +49,6 @@ use crate::weapon::{Action, Held, WeaponInput, WeaponState, new_state, step_weap
 pub enum SimRole {
     Server,
     Client,
-    Sandbox,
 }
 
 /// Adds the `SimSet` systems for one role (SPEC.md 1.7).
@@ -75,8 +75,8 @@ impl Plugin for SimPlugin {
             )
                 .chain(),
         );
-        if self.role == SimRole::Sandbox {
-            app.add_systems(FixedUpdate, sandbox_set.after(projectile_set));
+        if self.role == SimRole::Client {
+            app.add_systems(FixedUpdate, offline_respawn_set.after(projectile_set));
         }
     }
 }
@@ -759,10 +759,10 @@ fn melee_hit(sim: &mut MatchSim) {
 }
 
 /// 1.14: "Damage and death work; both return after 2 s."
-pub const SANDBOX_RESPAWN_TICKS: u32 = 128;
+pub const OFFLINE_RESPAWN_TICKS: u32 = 128;
 
 /// 1.14: health comes back (5.7), and the player and the dummy return.
-pub fn sandbox_set(mut sim: ResMut<MatchSim>) {
+pub fn offline_respawn_set(mut sim: ResMut<MatchSim>) {
     let sim = &mut *sim;
     let tick = sim.tick;
     let mut back = [false; 2];
@@ -770,7 +770,7 @@ pub fn sandbox_set(mut sim: ResMut<MatchSim>) {
         let health = &mut sim.health[body];
         if is_dead(health) {
             let died = *sim.died_at[body].get_or_insert(tick);
-            *returns = tick.saturating_sub(died) >= SANDBOX_RESPAWN_TICKS;
+            *returns = tick.saturating_sub(died) >= OFFLINE_RESPAWN_TICKS;
             continue;
         }
         sim.died_at[body] = None;

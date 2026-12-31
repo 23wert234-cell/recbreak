@@ -17,7 +17,7 @@ use thiserror::Error;
 pub mod bench;
 pub mod console;
 pub mod input;
-pub mod sandbox;
+pub mod offline;
 pub use console::{ConsoleLog, run_console_line};
 
 /// SPEC.md 1.8 app states, in spec order.
@@ -194,9 +194,9 @@ pub fn install_window_parts(app: &mut App) -> &mut App {
         .add_systems(Startup, crash_file_gpu)
 }
 
-/// Bug #48 (6.1): the test cube is for the image tests, not for the sandbox
-/// and not for the bench. The sandbox inserts `RoomsGlb` at install.
-fn no_sandbox(rooms: Option<Res<sandbox::RoomsGlb>>) -> bool {
+/// Bug #48 (6.1): the test cube is for the image tests, not for the offline
+/// match and not for the bench. The offline match inserts `RoomsGlb` at install.
+fn no_sandbox(rooms: Option<Res<offline::RoomsGlb>>) -> bool {
     rooms.is_none()
 }
 

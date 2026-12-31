@@ -22,6 +22,7 @@ fn config() -> ServerConfig {
     ServerConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         map: "depot".to_string(),
+        dir: None,
     }
 }
 

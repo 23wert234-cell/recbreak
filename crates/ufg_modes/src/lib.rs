@@ -17,6 +17,22 @@ pub enum ModeId {
     Zombies,
 }
 
+/// The mode name on the command line (1.13 `--mode <id>`) and in save files.
+impl std::str::FromStr for ModeId {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "tdm" => Ok(Self::Tdm),
+            "ffa" => Ok(Self::Ffa),
+            "gun" => Ok(Self::Gun),
+            "bomb" => Ok(Self::Bomb),
+            "range" => Ok(Self::Range),
+            "zombies" => Ok(Self::Zombies),
+            other => Err(format!("unknown mode {other:?}")),
+        }
+    }
+}
+
 /// A mode event (10.1 code block), sent to clients as the `ModeEvent`
 /// message (3.6).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]

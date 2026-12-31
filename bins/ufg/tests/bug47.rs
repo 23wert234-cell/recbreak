@@ -84,7 +84,17 @@ fn hold_w_walks_2_6_metres_per_second() {
     let dir = cook_testbox();
     let mut app = headless_app();
     app.init_resource::<ViewPlayer>();
-    ufg::sandbox::install_sandbox_in(&mut app, "testbox", &dir).expect("install sandbox");
+    ufg::offline::install_offline_in(
+        &mut app,
+        "testbox",
+        &dir,
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
+    app.finish();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(
         std::time::Duration::from_secs_f64(1.0 / f64::from(TICK_HZ)),
     ));
@@ -146,7 +156,16 @@ fn same_mouse_counts_give_same_view_at_any_fps() {
         app.world_mut()
             .spawn((WorldCamera, Transform::default(), Projection::default()));
         app.add_systems(bevy::prelude::Update, place_view_camera);
-        ufg::sandbox::install_sandbox_in(&mut app, "testbox", dir).expect("install sandbox");
+        ufg::offline::install_offline_in(
+            &mut app,
+            "testbox",
+            dir,
+            ufg_modes::ModeId::Tdm,
+            0,
+            "regular",
+        )
+        .expect("install offline");
+        app.finish();
         app.update();
         app.world_mut().resource_mut::<MatchSim>().aim = AimState::default();
 

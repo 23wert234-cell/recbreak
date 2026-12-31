@@ -21,6 +21,18 @@ struct Args {
     /// Start the sandbox of one cooked map without a server (SPEC.md 1.13).
     #[arg(long, value_name = "MAP")]
     sandbox: Option<String>,
+    /// Start one cooked map offline through the embedded server (SPEC.md 1.13).
+    #[arg(long, value_name = "MAP")]
+    map: Option<String>,
+    /// The offline match mode (SPEC.md 1.13).
+    #[arg(long, default_value = "tdm", value_name = "MODE")]
+    mode: String,
+    /// The number of bots (SPEC.md 1.13).
+    #[arg(long, default_value_t = 0u8, value_name = "N")]
+    bots: u8,
+    /// The bot level (SPEC.md 1.13, 14-servers).
+    #[arg(long, default_value = "regular", value_name = "NAME")]
+    bot_level: String,
     /// SPEC.md 15.2 — run one benchmark scene.
     #[command(subcommand)]
     command: Option<Command>,
@@ -61,9 +73,9 @@ fn main() -> AppExit {
     let mut app = App::new();
     // SPEC.md 1.10: a failing system is logged, the App continues.
     app.set_error_handler(bevy::ecs::error::error);
-    // 1.15: with a sandbox, the asset root is the cooked directory.
-    // 15.2: `bench_short` runs on the cooked `depot`.
-    let sandbox_dir = if args.sandbox.is_some() || args.command.is_some() {
+    // 1.15: with an offline match or a bench, the asset root is the cooked
+    // directory. 15.2: `bench_short` runs on the cooked `depot`.
+    let offline_dir = if args.map.is_some() || args.sandbox.is_some() || args.command.is_some() {
         // The asset IO joins `file_path` onto the executable directory, so
         // an absolute cooked directory is required (1.15).
         dirs::cooked_dir().map(|dir| dir.canonicalize().unwrap_or(dir))
@@ -80,7 +92,7 @@ fn main() -> AppExit {
                 ..WindowPlugin::default()
             })
             .set(bevy::asset::AssetPlugin {
-                file_path: sandbox_dir
+                file_path: offline_dir
                     .as_ref()
                     .map(|dir| dir.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "assets".to_owned()),
@@ -89,8 +101,25 @@ fn main() -> AppExit {
     );
     ufg::install_shell(&mut app);
     ufg::install_window_parts(&mut app);
+    if let Some(map) = &args.map {
+        match args.mode.parse::<ufg_modes::ModeId>() {
+            Ok(mode) => {
+                if let Err(e) =
+                    ufg::offline::install_offline(&mut app, map, mode, args.bots, &args.bot_level)
+                {
+                    eprintln!("{e}");
+                    return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
+                }
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return AppExit::error();
+            }
+        }
+    }
     if let Some(map) = &args.sandbox
-        && let Err(e) = ufg::sandbox::install_sandbox(&mut app, map)
+        && let Err(e) =
+            ufg::offline::install_offline(&mut app, map, ufg_modes::ModeId::Tdm, 0, "regular")
     {
         eprintln!("{e}");
         return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
@@ -102,7 +131,9 @@ fn main() -> AppExit {
         json,
     }) = args.command
     {
-        if let Err(e) = ufg::sandbox::install_sandbox(&mut app, "depot") {
+        if let Err(e) =
+            ufg::offline::install_offline(&mut app, "depot", ufg_modes::ModeId::Tdm, 0, "regular")
+        {
             eprintln!("{e}");
             return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
         }

@@ -21,7 +21,7 @@ use ufg::ConsoleLog;
 use ufg::ConsoleOpen;
 use ufg::install_shell;
 use ufg::install_window_parts;
-use ufg::sandbox::install_sandbox_in;
+use ufg::offline::install_offline_in;
 use ufg_testkit::headless::build_headless_app;
 
 fn repo_cooked_dir() -> std::path::PathBuf {
@@ -51,7 +51,16 @@ fn headless_app() -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         1.0 / 64.0,
     )));
-    install_sandbox_in(&mut app, "depot", &repo_cooked_dir()).expect("install sandbox");
+    install_offline_in(
+        &mut app,
+        "depot",
+        &repo_cooked_dir(),
+        ufg_modes::ModeId::Tdm,
+        0,
+        "regular",
+    )
+    .expect("install offline");
+    ufg_testkit::headless::no_timeline_wait(&mut app);
     app.finish();
     app
 }
