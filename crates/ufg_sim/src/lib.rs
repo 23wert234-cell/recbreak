@@ -3,6 +3,7 @@
 
 pub mod aim;
 pub mod doors;
+pub mod grenade;
 pub mod inventory;
 pub mod movement;
 pub mod plugin;
