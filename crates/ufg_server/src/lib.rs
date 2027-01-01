@@ -24,6 +24,7 @@ use bevy::prelude::{
 };
 use bevy::state::app::StatesPlugin;
 use bevy::time::{Fixed, Virtual};
+use lightyear::link::prelude::Endpoint;
 use lightyear::netcode::NetcodeServer;
 use lightyear::prelude::LocalAddr;
 use lightyear::prelude::ReplicationSender;
@@ -32,14 +33,14 @@ use lightyear::prelude::input::InputBuffer;
 use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::input::server::InputSystems;
 use lightyear::prelude::server::{NetcodeConfig, Server, ServerPlugins, Start};
-use lightyear::prelude::{LocalTimeline, NetworkingMetadata, RemoteId};
+use lightyear::prelude::{Connected, LocalTimeline, NetworkingMetadata, RemoteId};
 use lightyear_core::tick::TickDuration;
 use ufg_core::input::PlayerInput;
 use ufg_core::tick::TICK_HZ;
 use ufg_map::mapbin;
 use ufg_modes::ModeId;
 use ufg_net::connection::{DataHash, HostInfo, JoinSettings, Roster, ServerPlugin};
-use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole};
+use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole, SimSet};
 
 /// lightyear input buffer for the native `PlayerInput` state (spec 3.2).
 type PlayerInputBuffer = InputBuffer<ActionState<PlayerInput>, PlayerInput>;
@@ -60,6 +61,9 @@ pub struct ServerConfig {
     pub dir: Option<PathBuf>,
     /// The connection settings of the join exchange (3.7).
     pub join: JoinSettings,
+    /// The 3.10 network profile: the link conditioner of the server's
+    /// incoming links. `None` conditions nothing.
+    pub net: Option<ufg_net::prediction::NetProfile>,
 }
 
 /// A cooked file is missing or unreadable, or the match cannot start.
@@ -235,6 +239,7 @@ fn run(
     drops: Option<Arc<AtomicUsize>>,
 ) {
     let bind = config.bind;
+    let net = config.net;
     let host = HostInfo {
         map: config.map.clone(),
         mode: config.mode,
@@ -263,6 +268,8 @@ fn run(
     }
     app.insert_resource(host);
     app.add_plugins(ServerPlugin);
+    // 3.3/3.4: the server replicates the quantised state of every body.
+    app.add_plugins(ufg_net::prediction::ServerStatePlugin);
     let entity = app
         .world_mut()
         .spawn((
@@ -270,6 +277,8 @@ fn run(
             NetcodeServer::new(netcode_config()),
             LocalAddr(bind),
             UdpEndpoint::default(),
+            // 3.10: the profile conditions every incoming client link.
+            Endpoint::new(net.map(|p| p.conditioner())),
             // ReplicationSender enables the replication backend to send
             // server -> client replication on the replicon channels.
             ReplicationSender,
@@ -284,7 +293,9 @@ fn run(
     // 3.2: the network input reaches the server simulation.
     app.add_systems(
         FixedPreUpdate,
-        bridge_input.after(InputSystems::UpdateActionState),
+        bridge_input
+            .after(InputSystems::UpdateActionState)
+            .before(SimSet),
     );
     // 3.2: every new client entity gets an input buffer at connect; the
     // recent past is filled with neutral input until the first real packet
@@ -292,6 +303,7 @@ fn run(
     // `ActionState` the simulation reads is armed once the first packet sets
     // `last_remote_tick`.
     app.add_observer(init_input_buffer);
+    app.add_observer(admit_client_link);
     app.add_systems(
         FixedPreUpdate,
         (
@@ -341,6 +353,15 @@ fn bridge_input(
     for state in states.iter() {
         writers.write(PlayerInputMessage(state.0));
     }
+}
+
+/// 3.3: the client link entity carries the [`ReplicationSender`] that admits
+/// it into replicon's send loop (lightyear strips `ClientVisibility` from
+/// links without one, so without this the client receives no replication).
+/// The netcode server inserts `Connected`/`ClientOf`/`RemoteId` in one bundle,
+/// so by the time `RemoteId` is added the entity is a connected client link.
+fn admit_client_link(_trigger: On<Add<(Connected, ReplicationSender)>>, mut commands: Commands) {
+    commands.entity(_trigger.entity).insert(ReplicationSender);
 }
 
 /// 3.2: the input buffer lightyear compares the first input packet against.

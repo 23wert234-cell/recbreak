@@ -25,6 +25,7 @@ fn config() -> ServerConfig {
         mode: ufg_modes::ModeId::Tdm,
         dir: None,
         join: ufg_net::connection::JoinSettings::default(),
+        net: None,
     }
 }
 

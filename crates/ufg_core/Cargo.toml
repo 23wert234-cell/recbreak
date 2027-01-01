@@ -11,6 +11,8 @@ workspace = true
 
 arrayvec = { workspace = true }
 bevy = { workspace = true }
+bevy_curve = { workspace = true }
+lightyear_replication = { workspace = true }
 blake3 = { workspace = true }
 libm = { workspace = true }
 rand = { workspace = true }

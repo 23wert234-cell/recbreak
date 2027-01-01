@@ -47,7 +47,9 @@ lightyear = { version = "=0.31.0", default-features = false, features = [
     "udp",
 ] }
 lightyear_core = { version = "=0.31.0", default-features = false }
+lightyear_replication = { version = "=0.31.0", default-features = false }
 lightyear_messages = { version = "=0.31.0", default-features = false }
+bevy_curve = "=0.20.1"
 lightyear_netcode = { version = "=0.31.0", default-features = false, features = ["std"] }
 lightyear_transport = { version = "=0.31.0", default-features = false, features = ["std"] }
 bevy_replicon = "=0.45.11"

@@ -138,10 +138,16 @@ pub fn register_protocol(app: &mut App) {
     })
     .add_direction(NetworkDirection::ServerToClient);
 
-    // 3.3: the quantised components replicate. `predict()` comes with
-    // NET-05. MatchState and BombState (chapter 10) do not exist yet.
-    app.component::<MotorState>().replicate();
-    app.component::<AimState>().replicate();
+    // 3.3: the quantised components replicate; prediction reconciles them
+    // (3.4, NET-05). MatchState and BombState (chapter 10) do not exist yet.
+    app.component::<MotorState>()
+        .replicate()
+        .predict()
+        .add_correction();
+    app.component::<AimState>()
+        .replicate()
+        .predict()
+        .add_correction();
     app.component::<BodyWeapon>().replicate();
     app.component::<Life>().replicate();
     app.component::<Vitals>().replicate();

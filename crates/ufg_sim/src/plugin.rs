@@ -51,6 +51,10 @@ pub enum SimRole {
     Client,
 }
 
+/// Named `FixedUpdate` chain for the simulation (SPEC.md 1.7).
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SimSet;
+
 /// Adds the `SimSet` systems for one role (SPEC.md 1.7).
 pub struct SimPlugin {
     pub role: SimRole,
@@ -73,10 +77,14 @@ impl Plugin for SimPlugin {
                 weapon_set,
                 projectile_set,
             )
-                .chain(),
+                .chain()
+                .in_set(SimSet),
         );
         if self.role == SimRole::Client {
-            app.add_systems(FixedUpdate, offline_respawn_set.after(projectile_set));
+            app.add_systems(
+                FixedUpdate,
+                offline_respawn_set.after(projectile_set).in_set(SimSet),
+            );
         }
     }
 }

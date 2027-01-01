@@ -44,11 +44,15 @@ pub fn run_fixed_updates(app: &mut App, ticks: u32) {
 /// keeps the defaults (3.4, 3.10).
 pub fn no_timeline_wait(app: &mut App) {
     let mut delay = lightyear::prelude::client::InputDelayConfig::no_input_delay();
-    delay.maximum_predicted_ticks = u16::MAX;
+    delay.maximum_predicted_ticks = 16;
+    // `LocalTimeline` starts at zero while the remote estimate does not. The
+    // error margin is added to the initial resynchronization objective, so a
+    // huge margin would shift the local clock far ahead of the server and
+    // invalidate its input tick windows. Keep the test clock close to its peer.
     let cfg = lightyear::prelude::InputTimelineConfig::default()
         .with_sync_config(lightyear::prelude::SyncConfig {
-            error_margin: 1.0e9,
-            max_error_margin: 1.0e9,
+            error_margin: 0.0,
+            max_error_margin: 0.0,
             consecutive_errors_threshold: u8::MAX,
             speedup_factor: 1.0,
             ..Default::default()

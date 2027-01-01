@@ -15,7 +15,9 @@ ufg_sim = { workspace = true }
 ufg_modes = { workspace = true }
 bevy = { workspace = true }
 bevy_replicon = { workspace = true }
+bevy_curve = { workspace = true }
 lightyear = { workspace = true }
+lightyear_replication = { workspace = true }
 lightyear_transport = { workspace = true }
 blake3 = { workspace = true }
 serde = { workspace = true }

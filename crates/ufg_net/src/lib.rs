@@ -4,4 +4,5 @@
 pub mod channels;
 pub mod connection;
 pub mod messages;
+pub mod prediction;
 pub mod protocol;
