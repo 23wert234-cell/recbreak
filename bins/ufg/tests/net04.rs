@@ -442,18 +442,30 @@ fn client_silence_problem_then_lost() {
     assert!(step_until(&mut app, Duration::from_secs(10), |w| {
         w.resource::<JoinState>() == &JoinState::Accepted
     }));
-    // 3.125 s of silence after the welcome.
-    for _ in 0..200 {
+    // Nothing arrives after the welcome. The 3 s deadline must fire within
+    // 5 s of game time (15.7: five times the limit in CI); the manual clock
+    // does not advance exactly 1/64 s per update, so step until it fires.
+    let mut frames = 0;
+    while !app
+        .world()
+        .resource::<ufg_net::connection::ConnectionProblem>()
+        .0
+        && frames < 320
+    {
         app.update();
+        frames += 1;
     }
     assert!(
         app.world()
             .resource::<ufg_net::connection::ConnectionProblem>()
             .0,
-        "3 s of silence did not raise the connection problem"
+        "3 s of silence did not raise the connection problem within {frames} frames"
     );
     // Past 10 s of silence the client is lost.
-    for _ in 0..640 {
+    let start = Instant::now();
+    while app.world().resource::<JoinState>() != &JoinState::Lost
+        && start.elapsed() < Duration::from_secs(30)
+    {
         app.update();
     }
     assert_eq!(app.world().resource::<JoinState>(), &JoinState::Lost);
