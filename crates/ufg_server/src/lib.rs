@@ -262,6 +262,7 @@ fn run(
     app.add_plugins(ServerPlugins {
         tick_duration: Duration::from_secs_f64(1.0 / TICK_HZ as f64),
     });
+    ufg_net::protocol::configure_interpolation(&mut app);
     // 3.7: the join exchange — the host announces map, mode and tick rate.
     if let Some(counter) = drops {
         app.insert_resource(ufg_net::connection::DropCounter(counter));

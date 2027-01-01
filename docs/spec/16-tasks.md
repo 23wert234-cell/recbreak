@@ -107,7 +107,7 @@ Do everything that a program can check, label the pull request `needs-human` and
 | NET-03 | Embedded server thread and loopback connection | ufg | NET-02, CORE-09 | 1.5, 1.13, 1.14 | Offline start to `InMatch` below 3 s on `testbox`; `--map` and `--mode` work; the sandbox code is gone and `--sandbox` uses the server |
 | NET-04 | Connection sequence, rejects, timeouts, names, slots | ufg_net | NET-02 | 3.7 | One test per reject reason and timeout |
 | NET-05 | Prediction, quantised state, rollback, correction | ufg_net | NET-03, WPN-02 | 3.4 | Prediction tests pass for all profiles |
-| NET-06 | Interpolation of Bodies, grenades, doors | ufg_net | NET-04, WPN-06 | 3.4 | No visible jump with `average`; measured delay 62.5 ms plus jitter margin |
+| NET-06 | Interpolation of bodies and thrown grenade poses | ufg_net | NET-04, WPN-06 | 3.4 | No visible jump with `average`; measured delay 62.5 ms plus jitter margin; discrete DoorState stays exact while the leaf uses 12.1 smoothstep |
 | NET-07 | Hitbox history and lag compensation | ufg_net | NET-05, DMG-02 | 3.5 | Lag compensation test passes |
 | NET-08 | Fire, hit, kill, explosion messages and remote effects | ufg_net | NET-06, REN-06 | 3.6 | Remote impacts within 5 cm of the server's |
 | NET-09 | Validation and rate limits | ufg_net | NET-04 | 3.8 | Fuzzed messages for 10 min: no panic |
