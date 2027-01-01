@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::app::{App, PostUpdate, Update};
 use bevy::gizmos::gizmos::Gizmos;
@@ -43,7 +43,7 @@ use ufg_render::camera::ViewPlayer;
 use ufg_render::visibility::{
     DoorLeaf, MapVisibility, portal_box, room_at, room_boxes, room_mesh_bundle, shadow_proxy_layers,
 };
-use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole};
+use ufg_sim::plugin::{MatchSim, PlayerInputMessage, SimPlugin, SimRole, SimSet};
 use ufg_sim::weapon::Held;
 
 use crate::input::CurrentInput;
@@ -236,6 +236,23 @@ pub fn install_offline(
     install_offline_in(app, map_id, &dir, mode, bots, bot_level)
 }
 
+/// [`install_offline`] with a 3.10 network profile (`--net-sim`).
+pub fn install_offline_net(
+    app: &mut App,
+    map_id: &str,
+    mode: ModeId,
+    bots: u8,
+    bot_level: &str,
+    net: ufg_net::prediction::NetProfile,
+) -> Result<(), OfflineError> {
+    let dir = cooked_dir().ok_or_else(|| {
+        OfflineError(format!(
+            "no cooked directory found; run `cargo run -p ufg-cook -- map --id {map_id}`"
+        ))
+    })?;
+    install_offline_in_net(app, map_id, &dir, mode, bots, bot_level, Some(net))
+}
+
 /// [`install_offline`] with an explicit cooked directory (tests).
 pub fn install_offline_in(
     app: &mut App,
@@ -244,6 +261,19 @@ pub fn install_offline_in(
     mode: ModeId,
     bots: u8,
     bot_level: &str,
+) -> Result<(), OfflineError> {
+    install_offline_in_net(app, map_id, dir, mode, bots, bot_level, None)
+}
+
+/// [`install_offline_in`] with a 3.10 network profile on both sides.
+pub fn install_offline_in_net(
+    app: &mut App,
+    map_id: &str,
+    dir: &std::path::Path,
+    mode: ModeId,
+    bots: u8,
+    bot_level: &str,
+    net: Option<ufg_net::prediction::NetProfile>,
 ) -> Result<(), OfflineError> {
     let (layout, map, map_bytes) = load_cooked(map_id, dir)?;
     let mut data = load_all().map_err(|e| OfflineError(format!("data: {e}")))?;
@@ -271,6 +301,7 @@ pub fn install_offline_in(
             mode,
             dir: Some(dir.to_path_buf()),
             join: ufg_net::connection::JoinSettings::default(),
+            net,
         },
         port_tx,
     );
@@ -340,6 +371,8 @@ pub fn install_offline_in(
     app.add_plugins(ClientPlugins {
         tick_duration: Duration::from_secs_f64(1.0 / TICK_HZ as f64),
     })
+    // 3.4: the client predicts and reconciles against the server.
+    .add_plugins(ufg_net::prediction::ClientPredictionPlugin)
     .add_systems(
         FixedUpdate,
         ufg_render::weapon_view::collect_shot_events
@@ -356,6 +389,12 @@ pub fn install_offline_in(
             data_hash: ufg_net::connection::map_hash(&map_bytes),
             team: 0,
         });
+
+    // 3.10: the profile conditions the client link.
+    if let Some(profile) = net {
+        app.insert_resource(ufg_net::prediction::NetSim(profile))
+            .add_plugins(ufg_net::prediction::NetSimPlugin);
+    }
 
     // 1.5: the loopback client entity; `Connect` starts the netcode
     // handshake, `UdpIo` binds the socket on `LinkStart`.
@@ -396,15 +435,16 @@ pub fn install_offline_in(
     // right after the collection.
     app.add_systems(
         FixedPreUpdate,
-        (
-            push_action_state
-                .after(crate::input::collect_input)
-                .after(crate::input::neutral_input)
-                .before(ClientInputSystems::BufferClientInputs),
-            send_input
-                .after(crate::input::collect_input)
-                .after(crate::input::neutral_input),
-        ),
+        push_action_state
+            .after(crate::input::collect_input)
+            .after(crate::input::neutral_input)
+            .before(ClientInputSystems::BufferClientInputs),
+    );
+    app.add_systems(
+        FixedPreUpdate,
+        send_input
+            .after(ClientInputSystems::BufferClientInputs)
+            .before(SimSet),
     );
 
     // The camera follows the simulation (1.14), after the render plugin has
@@ -593,21 +633,43 @@ fn enter_in_match(mut next: ResMut<NextState<AppState>>) {
 
 /// 3.2: the collected input becomes the `ActionState` the client input
 /// plugin buffers and sends to the server.
-fn push_action_state(current: Res<CurrentInput>, mut states: Query<&mut ActionState<PlayerInput>>) {
+pub fn push_action_state(
+    current: Res<CurrentInput>,
+    mut states: Query<&mut ActionState<PlayerInput>>,
+) {
     for mut state in states.iter_mut() {
         state.0 = current.0;
     }
 }
 
-/// The client input of the frame runs through the simulation (1.7, 1.14).
-fn send_input(current: Res<CurrentInput>, mut writers: MessageWriter<PlayerInputMessage>) {
-    writers.write(PlayerInputMessage(current.0));
+/// Feed the local simulation from the exact `ActionState` snapshot that was
+/// buffered for this tick. During replay Lightyear restores that snapshot, so
+/// the replayed tick consumes the same input the live tick did.
+pub fn send_input(
+    input: Query<&ActionState<PlayerInput>>,
+    mut writers: MessageWriter<PlayerInputMessage>,
+) {
+    if let Some(state) = input.iter().next() {
+        writers.write(PlayerInputMessage(state.0));
+    }
 }
 
 /// The camera and the aim follow the simulation (1.14).
-fn sync_view(sim: Res<MatchSim>, mut view: ResMut<ViewPlayer>) {
+fn sync_view(
+    sim: Res<MatchSim>,
+    prediction: Res<ufg_net::prediction::PredictionState>,
+    mut view: ResMut<ViewPlayer>,
+) {
+    let (pos, yaw, pitch) = prediction.correction.offset(Instant::now());
     view.motor = sim.player.clone();
     view.aim = sim.aim;
+    view.motor.pos = [
+        view.motor.pos[0] + pos[0],
+        view.motor.pos[1] + pos[1],
+        view.motor.pos[2] + pos[2],
+    ];
+    view.aim.view_yaw_deg += yaw;
+    view.aim.view_pitch_deg += pitch;
     view.ads_t = sim.ads_t;
     view.armed = sim.armed;
     view.sight = match sim.weapon.held {

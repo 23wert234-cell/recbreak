@@ -9943,8 +9943,10 @@ version = "0.1.0"
 dependencies = [
  "arrayvec",
  "bevy",
+ "bevy_curve",
  "blake3",
  "libm",
+ "lightyear_replication",
  "postcard",
  "rand 0.10.5",
  "rand_pcg",
@@ -9995,9 +9997,11 @@ version = "0.1.0"
 dependencies = [
  "arrayvec",
  "bevy",
+ "bevy_curve",
  "bevy_replicon",
  "blake3",
  "lightyear",
+ "lightyear_replication",
  "lightyear_transport",
  "postcard",
  "ron",

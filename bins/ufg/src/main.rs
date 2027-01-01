@@ -33,6 +33,9 @@ struct Args {
     /// The bot level (SPEC.md 1.13, 14-servers).
     #[arg(long, default_value = "regular", value_name = "NAME")]
     bot_level: String,
+    /// The 3.10 network profile: lan, good, average, bad.
+    #[arg(long, value_name = "PROFILE")]
+    net_sim: Option<String>,
     /// SPEC.md 15.2 — run one benchmark scene.
     #[command(subcommand)]
     command: Option<Command>,
@@ -104,9 +107,34 @@ fn main() -> AppExit {
     if let Some(map) = &args.map {
         match args.mode.parse::<ufg_modes::ModeId>() {
             Ok(mode) => {
-                if let Err(e) =
-                    ufg::offline::install_offline(&mut app, map, mode, args.bots, &args.bot_level)
-                {
+                let net = match &args.net_sim {
+                    Some(name) => match ufg_net::prediction::NetProfile::by_name(name) {
+                        Some(profile) => Some(profile),
+                        None => {
+                            eprintln!("unknown net profile {name:?}: lan, good, average, bad");
+                            return AppExit::error();
+                        }
+                    },
+                    None => None,
+                };
+                let result = match net {
+                    Some(profile) => ufg::offline::install_offline_net(
+                        &mut app,
+                        map,
+                        mode,
+                        args.bots,
+                        &args.bot_level,
+                        profile,
+                    ),
+                    None => ufg::offline::install_offline(
+                        &mut app,
+                        map,
+                        mode,
+                        args.bots,
+                        &args.bot_level,
+                    ),
+                };
+                if let Err(e) = result {
                     eprintln!("{e}");
                     return AppExit::from_code(ufg_core::exit::EXIT_BAD_COOKED_FILE as u8);
                 }
