@@ -356,6 +356,9 @@ fn every_rack_weapon_has_a_sight_that_fits() {
 #[test]
 fn firing_spawns_no_entity() {
     let mut a = range();
+    // The loopback connection creates the predicted local body while it
+    // settles. Count the firing leak against a fully connected match.
+    run(&mut a, 64);
     let count = |a: &mut App| a.world_mut().query::<Entity>().iter(a.world()).count();
     let before = count(&mut a);
     mouse(&mut a, MouseButton::Left, true);
