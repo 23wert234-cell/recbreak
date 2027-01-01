@@ -3,6 +3,8 @@
 //! replicated components and the protocol ID.
 #![forbid(unsafe_code)]
 
+use std::time::Duration;
+
 use bevy::app::App;
 use bevy_replicon::shared::protocol::ProtocolHasher;
 use bevy_replicon::shared::replication::registry::ReplicationRegistry;
@@ -10,6 +12,8 @@ use bevy_replicon::shared::replication::rules::ReplicationRules;
 use lightyear::prelude::input::InputConfig;
 use lightyear::prelude::input::native::InputPlugin;
 use lightyear::prelude::*;
+use lightyear_replication::metadata::ReplicationMetadata;
+use ufg_core::tick::TICK_HZ;
 
 use crate::channels::{Control, Events, Fx};
 use crate::messages::{
@@ -51,6 +55,55 @@ pub const NETCODE_KEY: [u8; 32] = [
     0x55, 0x19, 0x48, 0x37, 0x6a, 0x2e, 0x51, 0x40, 0x73, 0x35, 0x62, 0x29, 0x58, 0x46, 0x77, 0x33,
 ];
 
+/// A 64 Hz snapshot is 31.25 ms apart. Replicon's default 10 ms timer
+/// makes the configured ratio produce a delay based on that interval, so both
+/// peer plugins use exactly the same value before they are initialized.
+fn snapshot_send_interval() -> Duration {
+    Duration::from_nanos(1_000_000_000 / u64::from(TICK_HZ))
+}
+
+fn interpolation_config() -> InterpolationConfig {
+    InterpolationConfig {
+        min_delay: Duration::from_secs_f32(crate::prediction::INTERP_MIN_DELAY_S),
+        send_interval_ratio: crate::prediction::SEND_INTERVAL_RATIO,
+        ..Default::default()
+    }
+}
+
+/// Protocol-wide interpolation and replication timings.
+fn configure_interpolation_resources(app: &mut App) {
+    let config = interpolation_config();
+    if app.world().contains_resource::<InterpolationConfig>() {
+        *app.world_mut().resource_mut::<InterpolationConfig>() = config;
+    } else {
+        app.insert_resource(config);
+    }
+    let metadata = ReplicationMetadata::new(snapshot_send_interval());
+    if app.world().contains_resource::<ReplicationMetadata>() {
+        *app.world_mut().resource_mut::<ReplicationMetadata>() = metadata;
+    } else {
+        app.insert_resource(metadata);
+    }
+}
+
+/// Configure delayed interpolation on the real game client and server. Call
+/// this after the actual peer plugins: their groups supply private replication
+/// services needed by the interpolation rules.
+pub fn configure_interpolation(app: &mut App) {
+    // Peer plugins install their own defaults while being added. Reapply the
+    // shared values here, immediately before registering rules and sending.
+    configure_interpolation_resources(app);
+
+    // High-level client/server groups supply these plugins. Bevy rejects a
+    // second registration, so only add them if a custom peer omitted them.
+    if !app.is_plugin_added::<InterpolationMarkerPlugin>() {
+        app.add_plugins((InterpolationMarkerPlugin, InterpolationPlugin));
+    }
+    app.linear_interpolate::<MotorState>();
+    app.linear_interpolate::<AimState>();
+    app.linear_interpolate::<GrenadeState>();
+}
+
 /// The netcode protocol ID (3.1): [`protocol_id`] as the `u64` the
 /// netcode handshake compares between client and server.
 pub fn netcode_protocol_id() -> u64 {
@@ -73,6 +126,8 @@ pub fn register_protocol(app: &mut App) {
     if !app.world().contains_resource::<ReplicationRules>() {
         app.init_resource::<ReplicationRules>();
     }
+
+    configure_interpolation_resources(app);
 
     // 3.2: the input plugin. Eight ticks of redundancy, lag
     // compensation on.

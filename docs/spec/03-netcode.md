@@ -97,7 +97,7 @@ pub struct VaultPath { pub start: [i32; 3], pub top_y: i32, pub target: [i32; 3]
 pub struct PrevButtons(pub Buttons);
 pub struct Stress { pub value: u8, pub blind_until: u32, pub blind_strength: u8 }                 // both values 1/255
 pub struct RosterEntry { pub used: bool, pub name: ArrayString<24>, pub team: u8, pub is_bot: bool, pub kills: u16, pub deaths: u16, pub score: i32, pub ping_ms: u16 }
-pub struct GrenadeState { pub kind: u8, pub thrower: u8, pub pos: [i32; 3], pub rot: u32, pub fuse_end: u32 } // rot: smallest three, 2 + 3·10 bits
+pub struct GrenadeState { pub kind: u8, pub thrower: u8, pub pos: [i32; 3], pub rot: u32, pub fuse_end: u32 } // rot: smallest three, 2 + 3·10 bits; omitted index in bits 31..30 (ties first), other signed ten-bit components in x/y/z/w order at bit offset 10 * stored slot (bits 0..29); quantize to nearest integer; before packing flip all components if the selected omitted component is negative (restoring it as positive must not change the rotation), then restore omitted magnitude sqrt(max(0, 1 - sum of stored squares)) and normalize
 pub struct ZombieState {
     pub kind: u8,          // Walker 0, Jogger 1, Sprinter 2, Brute 3
     pub pos: [i32; 3],     // 1/1024 m
@@ -124,7 +124,7 @@ Values that move in small steps (`stance_t`, `ads_t`, `lean`, `vault_t`) advance
 | Rollback condition | Position error > 0.02 m, velocity error > 0.1 m/s, any angle error > 0.02°, or any difference in a discrete field |
 | Input delay | Minimum 0, maximum before prediction 0, `maximum_predicted_ticks` 16 |
 | Visual correction | Position and angle error decays with a half-life of 50 ms; errors above 1.5 m snap |
-| Interpolation | `min_delay` 0, `send_interval_ratio` 2.0 (62.5 ms at 32 Hz) |
+| Interpolation | `min_delay` 0, `send_interval_ratio` 2.0 (62.5 ms at 64 Hz) |
 | Render between ticks | Own player: frame interpolation of the last two predicted ticks. View angles: section 4.7. |
 | Extrapolation | None. Missing snapshots hold the last pose. |
 

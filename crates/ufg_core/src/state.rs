@@ -5,6 +5,7 @@
 
 use arrayvec::ArrayString;
 use bevy::ecs::component::Component;
+use bevy::math::Quat;
 use bevy_curve::easing::Ease;
 use bevy_curve::{Curve, FunctionCurve, Interval};
 use lightyear_replication::diffable::Diffable;
@@ -104,6 +105,26 @@ impl Diffable<Self> for MotorState {
     }
 }
 
+/// A full-turn angle must advance through the shorter arc, not across the
+/// whole numeric range when its signed representative changes.
+fn lerp_wrapping_u16(start: u16, end: u16, t: f32) -> u16 {
+    let delta = end as i32 - start as i32;
+    let delta = if delta > 32768 {
+        delta - 65536
+    } else if delta < -32768 {
+        delta + 65536
+    } else {
+        delta
+    };
+    let raw = (start as i32 + (delta as f32 * t).round() as i32) % 65536;
+    let normalized = if raw < 0 { raw + 65536 } else { raw };
+    normalized as u16
+}
+
+fn lerp_wrapping_i16(start: i16, end: i16, t: f32) -> i16 {
+    lerp_wrapping_u16(start as u16, end as u16, t) as i16
+}
+
 impl Ease for MotorState {
     fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
         FunctionCurve::new(Interval::EVERYWHERE, move |t| Self {
@@ -152,10 +173,148 @@ impl Diffable<Self> for AimState {
 impl Ease for AimState {
     fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
         FunctionCurve::new(Interval::EVERYWHERE, move |t| Self {
-            view_yaw: lerp_u16(start.view_yaw, end.view_yaw, t),
-            view_pitch: lerp_i16(start.view_pitch, end.view_pitch, t),
-            off_yaw: lerp_i16(start.off_yaw, end.off_yaw, t),
-            off_pitch: lerp_i16(start.off_pitch, end.off_pitch, t),
+            view_yaw: lerp_wrapping_u16(start.view_yaw, end.view_yaw, t),
+            view_pitch: lerp_wrapping_i16(start.view_pitch, end.view_pitch, t),
+            off_yaw: lerp_wrapping_i16(start.off_yaw, end.off_yaw, t),
+            off_pitch: lerp_wrapping_i16(start.off_pitch, end.off_pitch, t),
+        })
+    }
+}
+
+/// Pack the three smallest components of a unit quaternion in chapter-03's
+/// `2 + 3 * 10` bit form. Bits 31..30 select the omitted component and bits
+/// 0..29 hold the other components in x/y/z/w order at offsets 10 * slot.
+/// Ties select the smallest component index. The encoder canonicalizes the
+/// hemisphere before storing components so decoding can restore a positive
+/// omitted magnitude without changing the represented rotation.
+fn encode_grenade_rot(rotation: Quat) -> u32 {
+    let mut components = rotation.to_array();
+    let mut omitted = 0usize;
+    for index in 1..4 {
+        if components[index].abs() > components[omitted].abs() {
+            omitted = index;
+        }
+    }
+    if components[omitted] < 0.0 {
+        for component in &mut components {
+            *component = -*component;
+        }
+    }
+
+    let mut packed = (omitted as u32) << 30;
+    let mut bit = 0;
+    for (index, component) in components.iter().enumerate() {
+        if index == omitted {
+            continue;
+        }
+        // Two's complement in ten bits is exact for values in [-1, 1). Unit
+        // quaternions can only exceed the positive end by floating-point noise.
+        let quantized = (*component * 1024.0).round().clamp(-512.0, 511.0) as i32;
+        packed |= ((quantized & 0x3ff) as u32) << bit;
+        bit += 10;
+    }
+    packed
+}
+
+/// Read the compressed rotation in SPEC.md section 3.3, restoring the omitted
+/// largest component and renormalizing after ten-bit quantization.
+fn decode_grenade_rot(rot: u32) -> Quat {
+    let mut components = [0.0f32; 4];
+    let omitted = ((rot >> 30) & 3) as usize;
+    let mut bit = 0;
+    let mut stored_sq = 0.0;
+    for (index, component) in components.iter_mut().enumerate() {
+        if index == omitted {
+            continue;
+        }
+        let raw = ((rot >> bit) & 0x3ff) as i32;
+        let signed = if raw & 0x200 == 0 { raw } else { raw - 1024 };
+        *component = (signed as f32) / 1024.0;
+        stored_sq += *component * *component;
+        bit += 10;
+    }
+    let magnitude_sq = 1.0 - stored_sq;
+    // The loop above skips the omitted component, so explicitly assign its
+    // reconstructed magnitude before normalizing.
+    components[omitted] = magnitude_sq.max(0.0).sqrt();
+    let norm = (components[0] * components[0]
+        + components[1] * components[1]
+        + components[2] * components[2]
+        + components[3] * components[3])
+        .sqrt();
+    if norm > 0.0 {
+        for component in &mut components {
+            *component /= norm;
+        }
+    }
+    Quat::from_array(components)
+}
+
+fn interpolate_grenade_rot(start: Quat, end: Quat, t: f32) -> Quat {
+    if start.dot(end) < 0.0 {
+        let opposite = Quat::from_array([
+            -end.to_array()[0],
+            -end.to_array()[1],
+            -end.to_array()[2],
+            -end.to_array()[3],
+        ]);
+        start.slerp(opposite, t)
+    } else {
+        start.slerp(end, t)
+    }
+}
+
+fn encode_grenade_pos(pos: [f32; 3]) -> [i32; 3] {
+    [
+        (pos[0] * 1024.0).round() as i32,
+        (pos[1] * 1024.0).round() as i32,
+        (pos[2] * 1024.0).round() as i32,
+    ]
+}
+
+impl Ease for GrenadeState {
+    fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
+        FunctionCurve::new(Interval::UNIT, move |t| {
+            if t == 0.0 || t == 1.0 {
+                return Self {
+                    kind: if t == 0.0 { start.kind } else { end.kind },
+                    thrower: if t == 0.0 { start.thrower } else { end.thrower },
+                    pos: if t == 0.0 { start.pos } else { end.pos },
+                    rot: if t == 0.0 { start.rot } else { end.rot },
+                    fuse_end: if t == 0.0 {
+                        start.fuse_end
+                    } else {
+                        end.fuse_end
+                    },
+                };
+            }
+            let rotation = interpolate_grenade_rot(
+                decode_grenade_rot(start.rot),
+                decode_grenade_rot(end.rot),
+                t,
+            );
+            let pa = [
+                start.pos[0] as f32 / 1024.0,
+                start.pos[1] as f32 / 1024.0,
+                start.pos[2] as f32 / 1024.0,
+            ];
+            let pb = [
+                end.pos[0] as f32 / 1024.0,
+                end.pos[1] as f32 / 1024.0,
+                end.pos[2] as f32 / 1024.0,
+            ];
+
+            Self {
+                kind: end.kind,
+                thrower: end.thrower,
+                pos: encode_grenade_pos([
+                    pa[0] + (pb[0] - pa[0]) * t,
+                    pa[1] + (pb[1] - pa[1]) * t,
+                    pa[2] + (pb[2] - pa[2]) * t,
+                ]),
+                rot: encode_grenade_rot(rotation),
+                fuse_end: end.fuse_end,
+            }
         })
     }
 }
@@ -286,4 +445,124 @@ pub struct DoorState {
     pub dir: i8,
     /// Tick of the last change.
     pub changed: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_at<T: Ease>(start: T, end: T, t: f32) -> T {
+        let curve = <T as Ease>::interpolating_curve_unbounded(start, end);
+        bevy_curve::Curve::sample_unchecked(&curve, t)
+    }
+
+    #[test]
+    fn aim_interpolates_the_shorter_arc_with_exact_endpoints() {
+        let start = AimState {
+            view_yaw: 65535,
+            ..AimState::default()
+        };
+        let end = AimState {
+            view_yaw: 1,
+            ..AimState::default()
+        };
+
+        assert_eq!(sample_at(start, end, 0.0), start);
+        // The forward arc from 65535 to 1 is two units, not 65534 units.
+        assert_eq!(sample_at(start, end, 0.25).view_yaw, 0);
+        assert_eq!(sample_at(start, end, 0.5).view_yaw, 0);
+        assert_eq!(sample_at(start, end, 1.0), end);
+
+        let signed = AimState {
+            off_pitch: -1,
+            ..AimState::default()
+        };
+        let signed_end = AimState {
+            off_pitch: 1,
+            ..AimState::default()
+        };
+        assert_eq!(sample_at(signed, signed_end, 0.25).off_pitch, 0);
+        assert_eq!(sample_at(signed, signed_end, 1.0), signed_end);
+    }
+
+    #[test]
+    fn motor_interpolates_position_and_velocity_without_skipping_fields() {
+        let start = MotorState::default();
+        let end = MotorState {
+            pos: [2048, 1024, -1024],
+            vel: [-256, 128, 64],
+            ..start
+        };
+
+        assert_eq!(sample_at(start, end, 0.0), start);
+        assert_eq!(
+            sample_at(start, end, 0.5),
+            MotorState {
+                pos: [1024, 512, -512],
+                vel: [-128, 64, 32],
+                ..start
+            }
+        );
+        assert_eq!(sample_at(start, end, 1.0), end);
+    }
+
+    #[test]
+    fn grenade_preserves_discrete_fields_and_interpolates_short_rotation_arcs() {
+        // Identity omits w (index 3); its three stored components are zero.
+        assert_eq!(encode_grenade_rot(Quat::IDENTITY), 0xc000_0000);
+
+        // Equal largest components select index 0. The stored values are
+        // clamped to signed ten-bit maximum 511 in non-overlapping bit 0/10/20.
+        let tied = Quat::from_array([0.5, 0.5, 0.5, 0.5]);
+        assert_eq!(encode_grenade_rot(tied), 511u32 | (511 << 10) | (511 << 20));
+
+        let end_rotation = Quat::from_rotation_y(-5.0 * std::f32::consts::PI / 3.0);
+        let encoded_end = encode_grenade_rot(end_rotation);
+        let decoded_end = decode_grenade_rot(encoded_end);
+        // q and -q describe the same orientation. Canonical hemisphere
+        // encoding may choose the opposite signs for an equivalent rotation.
+        assert!(
+            decoded_end.dot(end_rotation).abs() > 0.9999,
+            "compressed endpoint must represent the same rotation, expected {end_rotation:?}, got {decoded_end:?}"
+        );
+
+        // A negative representative of +120 degrees exercises the direct
+        // shorter-arc branch: interpolation first restores its positive form.
+        let raw_opposite = -Quat::from_rotation_y(2.0 * std::f32::consts::FRAC_PI_3);
+        let direct_midpoint = interpolate_grenade_rot(Quat::IDENTITY, raw_opposite, 0.5);
+        let expected_positive = Quat::from_rotation_y(std::f32::consts::FRAC_PI_3);
+        assert!(
+            direct_midpoint.dot(expected_positive) > 0.9999,
+            "direct midpoint {direct_midpoint:?}, expected {expected_positive:?}"
+        );
+
+        // -300 degrees is equivalent to +60 after canonical hemisphere
+        // encoding. SLERP follows the shorter arc between those orientations.
+        let start = GrenadeState {
+            kind: 3,
+            thrower: 42,
+            pos: [0, 0, 0],
+            rot: encode_grenade_rot(Quat::IDENTITY),
+            fuse_end: 900,
+        };
+        let end = GrenadeState {
+            kind: 9,
+            thrower: 43,
+            pos: [1023, 512, -1024],
+            rot: encode_grenade_rot(end_rotation),
+            fuse_end: 1701,
+        };
+
+        assert_eq!(sample_at(start, end, 0.0), start);
+        assert_eq!(sample_at(start, end, 1.0), end);
+        let midpoint = sample_at(start, end, 0.5);
+        assert_eq!(midpoint.pos, [512, 256, -512]);
+        let expected_rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_6);
+        let actual_rotation = decode_grenade_rot(midpoint.rot);
+        let rotation_dot = actual_rotation.dot(expected_rotation);
+        assert!(
+            rotation_dot > 0.9999,
+            "rotation dot {rotation_dot}, actual {actual_rotation:?}, expected {expected_rotation:?}"
+        );
+    }
 }

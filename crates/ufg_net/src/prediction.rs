@@ -57,7 +57,7 @@ pub const CORRECTION_HALF_LIFE: Duration = Duration::from_millis(50);
 pub const SNAP_M: f32 = 1.5;
 /// 3.4: interpolation minimum delay, in seconds.
 pub const INTERP_MIN_DELAY_S: f32 = 0.0;
-/// 3.4: interpolation send interval ratio (62.5 ms at 32 Hz).
+/// 3.4: interpolation send interval ratio (62.5 ms at 64 Hz).
 pub const SEND_INTERVAL_RATIO: f32 = 2.0;
 
 /// One tick of predicted simulation: the input and the quantised state

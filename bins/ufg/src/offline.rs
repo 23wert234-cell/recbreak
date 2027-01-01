@@ -379,6 +379,7 @@ pub fn install_offline_in_net(
             .after(ufg_sim::plugin::projectile_set)
             .before(ufg_modes::range_targets),
     );
+    ufg_net::protocol::configure_interpolation(app);
 
     // 3.7: the client asks the embedded server for a slot; the welcome
     // drives `Connecting` → `LoadingMap` → `InMatch`.
