@@ -25,7 +25,7 @@ use lightyear::netcode::NetcodeClient;
 use lightyear::netcode::prelude::Authentication;
 use lightyear::prelude::LocalAddr;
 use lightyear::prelude::client::NetcodeConfig as ClientNetcodeConfig;
-use lightyear::prelude::client::{Client, ClientPlugins, Connect, Connected};
+use lightyear::prelude::client::{Client, ClientPlugins, Connect};
 use lightyear::prelude::input::client::InputSystems as ClientInputSystems;
 use lightyear::prelude::input::native::{ActionState, InputMarker};
 use lightyear::prelude::{ReplicationReceiver, UdpIo};
@@ -102,11 +102,13 @@ pub struct OfflineMatch {
 }
 
 /// Read the cooked files of one map (1.13, 1.15): the layout, `map.bin` and
-/// `rooms.glb`. Every missing file names the cook command.
+/// `rooms.glb`. Every missing file names the cook command. Returns the
+/// layout, the decoded map and the raw `map.bin` bytes (3.7 step 4 hashes
+/// them).
 pub(crate) fn load_cooked(
     map_id: &str,
     dir: &std::path::Path,
-) -> Result<(Layout, MapBin), OfflineError> {
+) -> Result<(Layout, MapBin, Vec<u8>), OfflineError> {
     let hint = format!("cargo run -p ufg-cook -- map --id {map_id}");
     let layout_path = dir.join("maps").join(format!("{map_id}.layout.ron"));
     let text = std::fs::read_to_string(&layout_path)
@@ -136,7 +138,7 @@ pub(crate) fn load_cooked(
             glb_path.display()
         )));
     }
-    Ok((layout, map))
+    Ok((layout, map, bytes))
 }
 
 /// The end of the first top-level RON expression: the cooked layout file
@@ -243,7 +245,7 @@ pub fn install_offline_in(
     bots: u8,
     bot_level: &str,
 ) -> Result<(), OfflineError> {
-    let (layout, map) = load_cooked(map_id, dir)?;
+    let (layout, map, map_bytes) = load_cooked(map_id, dir)?;
     let mut data = load_all().map_err(|e| OfflineError(format!("data: {e}")))?;
     let cfg = data.player.clone();
     let inv = ufg_sim::inventory::inventory_at_spawn(&ufg_sim::inventory::default_loadout(), &data)
@@ -266,7 +268,9 @@ pub fn install_offline_in(
         ufg_server::ServerConfig {
             bind: SocketAddr::from(([127, 0, 0, 1], 0)),
             map: map_id.to_owned(),
+            mode,
             dir: Some(dir.to_path_buf()),
+            join: ufg_net::connection::JoinSettings::default(),
         },
         port_tx,
     );
@@ -343,6 +347,16 @@ pub fn install_offline_in(
             .before(ufg_modes::range_targets),
     );
 
+    // 3.7: the client asks the embedded server for a slot; the welcome
+    // drives `Connecting` → `LoadingMap` → `InMatch`.
+    app.add_plugins(ufg_net::connection::ClientPlugin)
+        .insert_resource(ufg_net::connection::ClientJoin {
+            name: "Player".to_owned(),
+            password: None,
+            data_hash: ufg_net::connection::map_hash(&map_bytes),
+            team: 0,
+        });
+
     // 1.5: the loopback client entity; `Connect` starts the netcode
     // handshake, `UdpIo` binds the socket on `LinkStart`.
     let client_entity = app
@@ -360,20 +374,22 @@ pub fn install_offline_in(
         .entity_mut(client_entity)
         .trigger(|e| Connect { entity: e });
 
-    // 1.13: Boot → MainMenu → Connecting; the loopback connection brings
-    // `Connected`, then LoadingMap and InMatch. The shell's `enter_main_menu`
-    // runs first; the last write to `NextState` wins.
+    // 1.13, 3.7: Boot → MainMenu → Connecting; the welcome takes the client
+    // to LoadingMap and InMatch, a reject or a silence back to the menu.
+    // The shell's `enter_main_menu` runs first; the last write to
+    // `NextState` wins.
     app.add_systems(Startup, enter_connecting.after(enter_main_menu))
         .add_systems(
             Update,
             loading_map
                 .run_if(in_state(AppState::Connecting))
-                .run_if(connected_up),
+                .run_if(join_accepted),
         )
         .add_systems(
             Update,
             enter_in_match.run_if(in_state(AppState::LoadingMap)),
-        );
+        )
+        .add_systems(Update, join_failed);
 
     // 1.14, 3.2: the input of the client runs through the simulation and
     // through the network. Bug #47: collected per tick, sent per tick,
@@ -541,9 +557,30 @@ fn enter_connecting(mut next: ResMut<NextState<AppState>>) {
     next.set(AppState::Connecting);
 }
 
-/// The netcode handshake is up (3.7): `Connecting` → `LoadingMap`.
-fn connected_up(connected: Query<&Connected>) -> bool {
-    !connected.is_empty()
+/// The welcome arrived (3.7 step 4): `Connecting` → `LoadingMap`.
+fn join_accepted(join: Res<ufg_net::connection::JoinState>) -> bool {
+    *join == ufg_net::connection::JoinState::Accepted
+}
+
+/// 3.7: a reject, a handshake timeout or [`CLIENT_MENU`] of silence returns
+/// the client to the menu with the error text (1.8: the menu shows it).
+fn join_failed(
+    join: Res<ufg_net::connection::JoinState>,
+    error: Res<ufg_net::connection::JoinError>,
+    state: Res<State<AppState>>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    let failed = matches!(
+        join.as_ref(),
+        ufg_net::connection::JoinState::Rejected(_)
+            | ufg_net::connection::JoinState::HandshakeTimeout
+            | ufg_net::connection::JoinState::Lost
+    );
+    if !failed || !matches!(state.get(), AppState::Connecting | AppState::LoadingMap) {
+        return;
+    }
+    warn!("join: {}", error.0.as_deref().unwrap_or("failed"));
+    next.set(AppState::MainMenu);
 }
 
 fn loading_map(mut next: ResMut<NextState<AppState>>) {

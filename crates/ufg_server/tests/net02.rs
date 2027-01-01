@@ -22,7 +22,9 @@ fn config() -> ServerConfig {
     ServerConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         map: "depot".to_string(),
+        mode: ufg_modes::ModeId::Tdm,
         dir: None,
+        join: ufg_net::connection::JoinSettings::default(),
     }
 }
 
