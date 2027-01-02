@@ -3,6 +3,7 @@
 
 pub mod channels;
 pub mod connection;
+pub mod lag;
 pub mod messages;
 pub mod prediction;
 pub mod protocol;

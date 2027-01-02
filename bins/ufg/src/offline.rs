@@ -648,10 +648,17 @@ pub fn push_action_state(
 /// the replayed tick consumes the same input the live tick did.
 pub fn send_input(
     input: Query<&ActionState<PlayerInput>>,
+    fixed_time: Res<bevy::time::Time<bevy::time::Fixed>>,
+    local_timeline: Res<lightyear::prelude::LocalTimeline>,
+    interpolation_timeline: Res<lightyear::prelude::InterpolationTimeline>,
     mut writers: MessageWriter<PlayerInputMessage>,
+    mut sim: ResMut<MatchSim>,
 ) {
     if let Some(state) = input.iter().next() {
+        let delay =
+            ufg_net::lag::shot_delay_ticks(&fixed_time, &local_timeline, &interpolation_timeline);
         writers.write(PlayerInputMessage(state.0));
+        sim.shot_delay_ticks = delay;
     }
 }
 

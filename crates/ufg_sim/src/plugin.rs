@@ -30,7 +30,7 @@ use crate::grenade::{
     FRAG, Grenade, GrenadeBody, GrenadeBurst, SmokeCloud, flash_effects, frag_damage, step_grenade,
     step_smoke, throw_grenade,
 };
-use crate::hitbox::body_hitboxes;
+use crate::history::{BodyHistorySample, HitboxCache, HitboxHistory, sample_from_boxes};
 use crate::inventory::{GRENADE_NONE, GRENADE_SMOKE, Inventory};
 use crate::melee::{MeleeBody, melee_attack};
 use crate::movement::{
@@ -63,7 +63,8 @@ pub struct SimPlugin {
 impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PlayerInputMessage>();
-        app.init_resource::<ActiveInput>();
+        app.init_resource::<ActiveInput>()
+            .init_resource::<HitboxCache>();
         // 1.7: all three roles run the sets that exist; the client runs
         // only the predicted ones, which today are all of them. The
         // remaining sets join the chain with the M2 tasks.
@@ -75,6 +76,7 @@ impl Plugin for SimPlugin {
                 move_set,
                 aim_set,
                 weapon_set,
+                history_set,
                 projectile_set,
             )
                 .chain()
@@ -169,6 +171,11 @@ pub struct MatchSim {
     pub wall: WallRetraction,
     /// 5.3 Stress: the stress value of slot 0.
     pub stress: Stress,
+    /// 3.5: the interpolation delay reported by this client's latest input
+    /// packet, or zero for a bot/server-authored shot.
+    pub shot_delay_ticks: f32,
+    /// 3.5: fixed fifteen-capsule samples for every Body slot.
+    pub hitbox_history: HitboxHistory,
 }
 
 impl MatchSim {
@@ -233,6 +240,8 @@ impl MatchSim {
                 ..WallRetraction::default()
             },
             stress: Stress::new(),
+            shot_delay_ticks: 0.0,
+            hitbox_history: HitboxHistory::default(),
         }
     }
 
@@ -327,6 +336,59 @@ pub fn input_set(mut messages: MessageReader<PlayerInputMessage>, mut active: Re
     for message in messages.read() {
         active.0 = message.0;
     }
+}
+
+/// Set 3.5, History: record every living body at the tick after Weapon.
+/// `projectile_set` then tests N−delay against these fixed samples. Recording
+/// here also covers a zero-delay bot's current sample, including sub-tick shots
+/// that were fired before this set ran.
+pub fn history_set(mut sim: ResMut<MatchSim>, mut cache: ResMut<HitboxCache>) {
+    let tick = sim.tick;
+    let player_living = !is_dead(&sim.health[0]);
+    let dummy_living = sim.dummy.as_ref().is_some_and(|_| !is_dead(&sim.health[1]));
+    let motor = &sim.player;
+    let aim_state = &sim.aim;
+    let hitboxes = &sim.data.hitboxes;
+    let player_sample = cached_sample(
+        motor,
+        aim_state,
+        hitboxes,
+        tick,
+        player_living,
+        0,
+        &mut cache,
+    );
+    let dummy_sample = sim.dummy.as_ref().map(|dummy| {
+        let aim = AimState {
+            view_yaw_deg: sim.dummy_yaw_deg,
+            ..AimState::default()
+        };
+        cached_sample(dummy, &aim, hitboxes, tick, dummy_living, 1, &mut cache)
+    });
+    sim.hitbox_history.record(0, player_sample);
+    if let Some(sample) = dummy_sample {
+        sim.hitbox_history.record(1, sample);
+    }
+}
+
+fn cached_sample(
+    motor: &MotorState,
+    aim: &AimState,
+    hb: &ufg_core::data::Hitboxes,
+    tick: u32,
+    living: bool,
+    slot: usize,
+    cache: &mut HitboxCache,
+) -> BodyHistorySample {
+    let Some(boxes) = cache.boxes_mut(slot, hb) else {
+        return BodyHistorySample {
+            tick,
+            living: false,
+            ..BodyHistorySample::default()
+        };
+    };
+    crate::hitbox::fill_body_hitboxes(motor, aim, hb, boxes);
+    sample_from_boxes(tick, living, boxes)
 }
 
 /// Set 2, Gate: zero movement and fire while dead (1.7).
@@ -646,7 +708,7 @@ fn fire_shot(sim: &mut MatchSim) {
                 penetration: w.penetration as f32,
                 initial_penetration: w.penetration as f32,
                 net_id,
-                delay_ticks: 0,
+                delay_ticks: sim.shot_delay_ticks,
                 shooter: 0,
                 weapon: gun.weapon,
                 travelled: 0.0,
@@ -745,7 +807,8 @@ fn melee_hit(sim: &mut MatchSim) {
     // Body space: the body at the origin with yaw 0 ([`MeleeBody`]).
     let mut at_origin = dummy.clone();
     at_origin.pos = [0.0; 3];
-    let capsules = body_hitboxes(&at_origin, &AimState::default(), &sim.data.hitboxes);
+    let capsules =
+        crate::hitbox::body_hitboxes(&at_origin, &AimState::default(), &sim.data.hitboxes);
     let camera = camera_position(
         sim.player.pos,
         sim.player.stance_t,
@@ -824,8 +887,9 @@ pub fn offline_respawn_set(mut sim: ResMut<MatchSim>) {
 /// `World` and the hitboxes, the grenade steps with their 5.8 effects
 /// and the 5.8 smoke. The hits of the tick stay on `MatchSim::hits` for
 /// the mode (12.5: the target plates).
-pub fn projectile_set(mut sim: ResMut<MatchSim>) {
+pub fn projectile_set(mut sim: ResMut<MatchSim>, mut cache: ResMut<HitboxCache>) {
     let sim = &mut *sim;
+    let history = &mut sim.hitbox_history;
     // The hits and bursts are those of this tick only.
     sim.hits.clear();
     // 5.8 grenades.
@@ -888,32 +952,49 @@ pub fn projectile_set(mut sim: ResMut<MatchSim>) {
     }
     sim.grenade_bursts = bursts;
 
-    // 5.5 projectiles: the shooter's own body is excluded by the caller
-    // (3.5 step 3); slot 0 is the shooter here, so only the dummy body
-    // is tested.
+    // 3.5: world geometry and doors stay in the present, while each player
+    // body is interpolated at N−delay. Dead/absent/out-of-ring bodies have no
+    // pose here; a projectile's own Body slot is never added to its targets.
     let hb = &sim.data.hitboxes;
-    let dummy_aim = AimState {
-        view_yaw_deg: sim.dummy_yaw_deg,
-        ..AimState::default()
-    };
-    let dummy_caps = sim.dummy.as_ref().map(|m| body_hitboxes(m, &dummy_aim, hb));
-    let mut boxes: Vec<BodyHitboxes<'_>> = Vec::new();
-    if let Some(caps) = &dummy_caps {
-        boxes.push(BodyHitboxes {
-            slot: 1,
-            capsules: caps,
-        });
-    }
     let mut hits: Vec<Hit> = Vec::new();
     for p in sim.projectiles.iter_mut() {
         if !p.alive {
             continue;
         }
+        let target_tick = (sim.tick as f32) - p.delay_ticks.max(0.0);
+        let mut present = [false; crate::history::BODY_SLOTS];
+        for (slot, present_slot) in present.iter_mut().enumerate() {
+            if Some(slot as u32) == Some(p.shooter) {
+                continue;
+            }
+            let Some(pose) = history.pose_at(slot, target_tick) else {
+                continue;
+            };
+            let Some(boxes_for_target) = cache.boxes_mut(slot, hb) else {
+                continue;
+            };
+            pose.write_to(boxes_for_target);
+            *present_slot = true;
+        }
+
+        // All targets for this projectile are complete before its immutable
+        // capsule slices are borrowed. The named cache supplies zone names and
+        // numeric geometry without any per-projectile heap allocation.
+        let empty: &[ufg_core::data::Capsule] = &[];
+        let bodies: [BodyHitboxes<'_>; crate::history::BODY_SLOTS] =
+            std::array::from_fn(|slot| BodyHitboxes {
+                slot: slot as u32,
+                capsules: if present[slot] {
+                    cache.capsules(slot).unwrap_or(empty)
+                } else {
+                    empty
+                },
+            });
         let p_hits = step_projectile(
             p,
             TICK_S,
             Some(&sim.world),
-            &boxes,
+            &bodies,
             sim.match_seed,
             &sim.data.surfaces,
         );

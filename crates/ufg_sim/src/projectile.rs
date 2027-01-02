@@ -33,9 +33,10 @@ pub struct Projectile {
     /// 01-architecture 1.9: the projectile number of the match; the
     /// `PENETRATION` stream's entity id.
     pub net_id: u32,
-    /// The lag-compensation delay in ticks (3.5): hitboxes are tested at
-    /// `N − delay`, the world in the present.
-    pub delay_ticks: u32,
+    /// The lag-compensation delay in ticks (3.5), retaining any sub-tick
+    /// fraction reported by the client: hitboxes are tested at `N − delay`,
+    /// the world in the present.
+    pub delay_ticks: f32,
     pub shooter: u32,
     pub weapon: u8,
     pub travelled: f32,
