@@ -51,26 +51,30 @@ fn lerp3(a: &[f64], b: &[f64], t: f64) -> [f64; 3] {
     ]
 }
 
-/// The 15 hitbox capsules of one body in world space (5.6), from the
-/// `MotorState` (position, `stance_t`, lean) and the `AimState` (view
-/// yaw and pitch).
-pub fn body_hitboxes(motor: &MotorState, aim: &AimState, hb: &Hitboxes) -> Vec<Capsule> {
+/// The capsule count required by 5.6 and stored by the history (3.5).
+pub const HITBOX_COUNT: usize = 15;
+
+/// Fill fifteen existing named capsules with the world-space geometry from
+/// `MotorState` and `AimState`. No computation allocates; callers that record
+/// the hot path reuse their buffers instead of cloning a new `Vec<Capsule>`.
+pub fn fill_body_hitboxes(motor: &MotorState, aim: &AimState, hb: &Hitboxes, out: &mut [Capsule]) {
+    assert_eq!(out.len(), HITBOX_COUNT);
     let t = f64::from(motor.stance_t);
     let stand = &hb.stand;
     let crouch = &hb.crouch;
 
     // Step 1: interpolate standing and crouched values.
-    let body: Vec<([f64; 3], [f64; 3], f64)> = stand
-        .iter()
-        .zip(crouch)
-        .map(|(s, c)| {
-            (
-                lerp3(&s.a, &c.a, t),
-                lerp3(&s.b, &c.b, t),
-                lerp(s.radius, c.radius, t),
-            )
-        })
-        .collect();
+    let mut body = [([0.0; 3], [0.0; 3], 0.0); HITBOX_COUNT];
+    for i in 0..HITBOX_COUNT {
+        // These fixed data slots are validated by the core data tests (5.6).
+        let s = &stand[i];
+        let c = &crouch[i];
+        body[i] = (
+            lerp3(&s.a, &c.a, t),
+            lerp3(&s.b, &c.b, t),
+            lerp(s.radius, c.radius, t),
+        );
+    }
 
     // Step 2: rotate neck, head, chest and arms around the pelvis
     // centre: pitch by 0.6 × view pitch, limited to ±40° (1.12:
@@ -91,38 +95,53 @@ pub fn body_hitboxes(motor: &MotorState, aim: &AimState, hb: &Hitboxes) -> Vec<C
         f64::from(motor.pos[2]),
     ];
 
-    stand
+    for i in 0..HITBOX_COUNT {
+        let capsule = &mut out[i];
+        let (a, b, radius) = body[i];
+        let (a, b) = if pitch_rotated(i) {
+            (
+                add_centre(&rotate_x(&sub(&a, &centre), cos_p, sin_p), &centre),
+                add_centre(&rotate_x(&sub(&b, &centre), cos_p, sin_p), &centre),
+            )
+        } else {
+            (a, b)
+        };
+        let shift = LEAN_SHIFT_M[i] * lean;
+        let shifted = |v: [f64; 3]| [v[0] + shift, v[1], v[2]];
+        let (a, b) = (shifted(a), shifted(b));
+        // to_world: pos + right·x + up·y − forward·z (1.12).
+        let to_world = |v: [f64; 3]| {
+            [
+                pos[0] + cos_y * v[0] - sin_y * v[2],
+                pos[1] + v[1],
+                pos[2] + sin_y * v[0] + cos_y * v[2],
+            ]
+        };
+        capsule.a.clear();
+        capsule.b.clear();
+        capsule.a.extend_from_slice(&to_world(a));
+        capsule.b.extend_from_slice(&to_world(b));
+        capsule.radius = radius;
+    }
+}
+
+/// The 15 hitbox capsules of one body in world space (5.6), from the
+/// `MotorState` (position, `stance_t`, lean) and the `AimState` (view
+/// yaw and pitch).
+pub fn body_hitboxes(motor: &MotorState, aim: &AimState, hb: &Hitboxes) -> Vec<Capsule> {
+    let mut boxes = hb
+        .stand
         .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let (a, b, radius) = body[i];
-            let (a, b) = if pitch_rotated(i) {
-                (
-                    add_centre(&rotate_x(&sub(&a, &centre), cos_p, sin_p), &centre),
-                    add_centre(&rotate_x(&sub(&b, &centre), cos_p, sin_p), &centre),
-                )
-            } else {
-                (a, b)
-            };
-            let shift = LEAN_SHIFT_M[i] * lean;
-            let shifted = |v: [f64; 3]| [v[0] + shift, v[1], v[2]];
-            let (a, b) = (shifted(a), shifted(b));
-            // to_world: pos + right·x + up·y − forward·z (1.12).
-            let to_world = |v: [f64; 3]| {
-                [
-                    pos[0] + cos_y * v[0] - sin_y * v[2],
-                    pos[1] + v[1],
-                    pos[2] + sin_y * v[0] + cos_y * v[2],
-                ]
-            };
-            Capsule {
-                name: s.name.clone(),
-                a: to_world(a).to_vec(),
-                b: to_world(b).to_vec(),
-                radius,
-            }
+        .take(HITBOX_COUNT)
+        .map(|capsule| Capsule {
+            name: capsule.name.clone(),
+            a: Vec::new(),
+            b: Vec::new(),
+            radius: 0.0,
         })
-        .collect()
+        .collect::<Vec<_>>();
+    fill_body_hitboxes(motor, aim, hb, &mut boxes);
+    boxes
 }
 
 fn midpoint(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {

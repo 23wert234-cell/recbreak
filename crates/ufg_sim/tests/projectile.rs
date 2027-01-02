@@ -39,7 +39,7 @@ fn projectile_of(w: &Weapon, speed: f64) -> Projectile {
         penetration: w.penetration as f32,
         initial_penetration: w.penetration as f32,
         net_id: 0,
-        delay_ticks: 0,
+        delay_ticks: 0.0,
         shooter: 0,
         weapon: 0,
         travelled: 0.0,
